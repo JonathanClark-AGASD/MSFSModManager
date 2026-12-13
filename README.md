@@ -27,6 +27,15 @@ checks it, fixes its file list if the author's is wrong and puts it in your Comm
   Utilities & Mods), with search, an on/off switch and a remove button. An **MSFS Store** section
   lists what you have from the in-sim Marketplace (maker, made for 2020 or 2024, on or off, and
   whether it's downloaded or streamed). The sim manages those, so the list is read-only.
+- **Side Programs** (Add-ons tab): the Windows programs MSFS starts with it (its `exe.xml`), such as
+  CabinSim, CrossCheck or an aircraft's helper app. Switch one off, take it off the list, or
+  **Add Program…** from the ones installed in the sim's Windows setup. The app keeps a copy of the
+  sim's original `exe.xml` in its data folder.
+- **Rename:** the pencil button on a livery or add-on changes its name, here and in the sim (the
+  livery picker, or the Content Manager). **Restore Original Name** puts it back. An update of the
+  add-on brings its own name back.
+- **Pictures for any add-on:** scenery and other add-ons get a picture too, even when they came
+  without one (it's added where the sim's Content Manager looks for it).
 - **Install…** and **Run Windows Installer…** sit in the header bar, so they're there on every tab.
 - **Storage → jump:** the arrow on an add-on in the Storage list opens it where it's managed,
   highlighted.

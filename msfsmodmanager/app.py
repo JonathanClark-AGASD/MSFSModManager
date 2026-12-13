@@ -16,7 +16,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 
 from . import __version__, aircraft, core, installers, storage  # noqa: E402
 from . import help as helpdoc  # noqa: E402
-from . import convert, store  # noqa: E402
+from . import companions, convert, names, store  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 try:
@@ -688,6 +688,11 @@ class Window(Adw.ApplicationWindow):
                     b.add_css_class("osd")
                     b.connect("clicked", cb)
                     box.append(b)
+            rn = Gtk.Button(icon_name="mlm-document-edit-symbolic", tooltip_text="Rename")
+            rn.add_css_class("circular")
+            rn.add_css_class("osd")
+            rn.connect("clicked", lambda *_: self.rename(names.for_livery(lv)))
+            box.append(rn)
             btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery")
             btn.add_css_class("circular")
             btn.add_css_class("osd")
@@ -778,6 +783,11 @@ class Window(Adw.ApplicationWindow):
                 pbtn.add_css_class("flat")
                 pbtn.connect("clicked", lambda *_: self.change_picture(lv))
                 row.add_suffix(pbtn)
+            rn = Gtk.Button(icon_name="mlm-document-edit-symbolic", tooltip_text="Rename",
+                            valign=Gtk.Align.CENTER)
+            rn.add_css_class("flat")
+            rn.connect("clicked", lambda *_: self.rename(names.for_livery(lv)))
+            row.add_suffix(rn)
             btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery", valign=Gtk.Align.CENTER)
             btn.add_css_class("flat")
             btn.connect("clicked", lambda *_: self.confirm_remove(lv))
@@ -944,6 +954,48 @@ class Window(Adw.ApplicationWindow):
             return
         PictureDialog(self, subject).present(self)
 
+    def rename(self, subject):
+        if subject is None:
+            self.toast("This can't be renamed")
+            return
+        if core.sim_running():
+            self.toast("Close MSFS first, then rename")
+            return
+        where = {"livery": "Shown here and in the MSFS livery picker.",
+                 "add-on": "Shown here and in the MSFS Content Manager."}[subject.what]
+        original = subject.original
+        body = where + (f"\n\nOriginal name: {original}" if original else "")
+        dlg = Adw.AlertDialog(heading=f"Rename {subject.what}", body=body)
+        entry = Gtk.Entry(text=subject.current, activates_default=True, width_chars=40)
+        dlg.set_extra_child(entry)
+        dlg.add_response("cancel", "Cancel")
+        if original:
+            dlg.add_response("restore", "Restore Original Name")
+        dlg.add_response("rename", "Rename")
+        dlg.set_response_appearance("rename", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("rename")
+        dlg.set_close_response("cancel")
+        entry.connect("changed", lambda e: dlg.set_response_enabled(
+            "rename", bool(names.clean(e.get_text())) and names.clean(e.get_text()) != subject.current))
+        dlg.set_response_enabled("rename", False)
+
+        def on_resp(_d, r):
+            try:
+                if r == "rename":
+                    new = names.rename(subject, entry.get_text())
+                    self.toast(f"Renamed to {new}")
+                elif r == "restore":
+                    self.toast(f"Back to {names.restore(subject)}")
+                else:
+                    return
+            except (core.InstallError, OSError, ValueError) as e:
+                self.toast(f"Couldn't rename: {e}")
+            self.refresh()
+        dlg.connect("response", on_resp)
+        dlg.present(self)
+        entry.grab_focus()
+        entry.select_region(0, -1)
+
     def _package_picture_action(self, p):
         """(tooltip, callback) for an add-on's picture button, or None when there's nothing to change."""
         if pictures is None:
@@ -953,9 +1005,9 @@ class Window(Adw.ApplicationWindow):
         own = [lv for lv in self.liveries if lv.package == p.name and not lv.builtin]
         if p.category == "Liveries" and len(own) == 1:
             return "Change the livery's picture (here and in MSFS)", lambda: self.change_picture(own[0])
-        if pictures.package_thumbnail(p):
-            return "Change the add-on's picture", lambda: self.change_aircraft_picture(p)
-        return None
+        what = {"Scenery": "scenery", "Liveries": "livery pack"}.get(p.category, "add-on")
+        return (f"Change the {what}'s picture (here and in the MSFS Content Manager)",
+                lambda: self.change_aircraft_picture(p))
 
     # ---------------- storage page
 
@@ -1296,7 +1348,13 @@ class Window(Adw.ApplicationWindow):
         if self.store_items:
             tg.add(Adw.Toggle(name="Store", label=f"MSFS Store  {len(self.store_items)}",
                               tooltip="Add-ons from the in-sim Marketplace"))
-        if self.addon_filter not in ("all", "Store") and self.addon_filter not in by_cat or \
+        try:
+            self.programs, self.programs_error = companions.read(), ""
+        except core.InstallError as e:
+            self.programs, self.programs_error = [], str(e)
+        tg.add(Adw.Toggle(name="Programs", label=f"Side Programs  {len(self.programs)}",
+                          tooltip="Programs MSFS starts with it"))
+        if self.addon_filter not in ("all", "Store", "Programs") and self.addon_filter not in by_cat or \
                 (self.addon_filter == "Store" and not self.store_items):
             self.addon_filter = "all"
         tg.set_active_name(self.addon_filter)
@@ -1321,6 +1379,7 @@ class Window(Adw.ApplicationWindow):
                 grp.rows.append(row)
             self.addon_box.append(grp)
             self._addon_groups.append(grp)
+        self.addon_box.append(self._programs_group())
         if self.store_items:
             on = sum(i.enabled for i in self.store_items)
             grp = Adw.PreferencesGroup(
@@ -1337,6 +1396,82 @@ class Window(Adw.ApplicationWindow):
             self.addon_box.append(grp)
             self._addon_groups.append(grp)
         self._apply_addon_filter()
+
+    def _programs_group(self):
+        n = len(self.programs)
+        desc = ("Programs MSFS starts when it starts, such as CabinSim, CrossCheck or an aircraft's helper "
+                "app. Switch one off to keep it from starting; removing it only takes it off this list.")
+        if self.programs_error:
+            desc = f"Couldn't read the list: {self.programs_error}"
+        grp = Adw.PreferencesGroup(title="Side Programs", description=desc)
+        add = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="Add a program for MSFS to start with it",
+                         child=Adw.ButtonContent(icon_name="list-add-symbolic", label="Add Program…"))
+        add.add_css_class("flat")
+        add.set_sensitive(not self.programs_error and companions.drive_c() is not None)
+        add.connect("clicked", lambda *_: AddProgramDialog(self).present(self))
+        grp.set_header_suffix(add)
+        grp.category = "Programs"
+        grp.rows = []
+        for i, prog in enumerate(self.programs):
+            row = Adw.ActionRow(title=GLib.markup_escape_text(prog.name), title_lines=1, subtitle_lines=1,
+                                subtitle=GLib.markup_escape_text(prog.path + (f"  {prog.args}" if prog.args else "")))
+            icon = Gtk.Image(icon_name="mlm-application-x-executable-symbolic", pixel_size=32,
+                             width_request=ROW_THUMB_W, height_request=min(ROW_THUMB_H, 63),
+                             margin_top=6, margin_bottom=6)
+            icon.add_css_class("dim-label")
+            row.add_prefix(icon)
+            if not prog.found:
+                row.add_suffix(pill("Not found", "legacy"))
+            sw = Gtk.Switch(active=prog.enabled, valign=Gtk.Align.CENTER,
+                            tooltip_text="Starts with MSFS" if prog.enabled else "Doesn't start with MSFS")
+            sw.connect("state-set", lambda _s, state, i=i: self._program_change(
+                lambda: companions.set_enabled(i, state)))
+            row.add_suffix(sw)
+            rm = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER,
+                            tooltip_text="Take off the list (the program stays installed)")
+            rm.add_css_class("flat")
+            rm.connect("clicked", lambda *_, prog=prog, i=i: self._confirm_remove_program(i, prog))
+            row.add_suffix(rm)
+            row.package = SimpleNamespace(title=prog.name, creator="", name=prog.path)
+            if not prog.enabled:
+                row.add_css_class("dim-label")
+            grp.add(row)
+            grp.rows.append(row)
+        if not n:
+            empty = Adw.ActionRow(title="None yet", subtitle="Add Program… lists the programs installed in "
+                                                             "the sim's Windows setup")
+            empty.add_css_class("dim-label")
+            grp.add(empty)
+            empty.package = SimpleNamespace(title="", creator="", name="")
+            grp.rows.append(empty)
+        self._addon_groups.append(grp)
+        return grp
+
+    def _program_change(self, fn, done=None):
+        if core.sim_running():
+            self.toast("Close MSFS first: it only reads this list when it starts")
+            GLib.idle_add(self._fill_addons)
+            return True
+        try:
+            fn()
+            if done:
+                self.toast(done)
+        except (core.InstallError, OSError, IndexError) as e:
+            self.toast(f"Couldn't change the list: {e}")
+        GLib.idle_add(self._fill_addons)
+        return False
+
+    def _confirm_remove_program(self, i, prog):
+        dlg = Adw.AlertDialog(heading=f"Take {prog.name} off the list?",
+                              body="MSFS won't start it any more. The program itself stays installed; "
+                                   "you can add it back with Add Program….")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("remove", "Take Off List")
+        dlg.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_close_response("cancel")
+        dlg.connect("response", lambda _d, r: r == "remove" and self._program_change(
+            lambda: companions.remove(i), f"{prog.name} won't start with MSFS"))
+        dlg.present(self)
 
     STORE_ICONS = {"SCENERY": "mlm-mark-location-symbolic", "AIRCRAFT": "mlm-airplane-symbolic",
                    "LIVERY": "mlm-applications-graphics-symbolic"}
@@ -1394,6 +1529,10 @@ class Window(Adw.ApplicationWindow):
             pbtn.add_css_class("flat")
             pbtn.connect("clicked", lambda *_, f=pick[1]: f())
             row.add_suffix(pbtn)
+        rn = Gtk.Button(icon_name="mlm-document-edit-symbolic", tooltip_text="Rename", valign=Gtk.Align.CENTER)
+        rn.add_css_class("flat")
+        rn.connect("clicked", lambda *_: self.rename(names.for_package(p)))
+        row.add_suffix(rn)
         sw = Gtk.Switch(active=p.enabled, valign=Gtk.Align.CENTER,
                         tooltip_text="Loaded by MSFS" if p.enabled else "Not loaded by MSFS")
         sw.connect("state-set", lambda _s, state, p=p: self.on_toggle_addon(p, state))
@@ -1857,6 +1996,64 @@ class InstallDialogConvert(InstallDialog):
         GLib.idle_add(self._finished)
 
 
+class AddProgramDialog(Adw.Dialog):
+    """Pick a program from the sim's Windows setup for MSFS to start with it."""
+
+    def __init__(self, win):
+        super().__init__(title="Add Side Program", content_width=620, content_height=560)
+        self.win = win
+        tv = Adw.ToolbarView()
+        tv.add_top_bar(Adw.HeaderBar())
+        page = Adw.PreferencesPage()
+        grp = Adw.PreferencesGroup(
+            title="Installed in the sim's Windows setup",
+            description="Install a program there first with Run Windows Installer…. MSFS starts the ones on "
+                        "its list each time it starts.")
+        found = companions.suggestions()
+        for name, path in found:
+            row = Adw.ActionRow(title=GLib.markup_escape_text(name), title_lines=1, subtitle_lines=1,
+                                subtitle=GLib.markup_escape_text(companions.to_windows(path)))
+            b = Gtk.Button(label="Add", valign=Gtk.Align.CENTER)
+            b.connect("clicked", lambda *_, n=name, p=path: self._add(n, p))
+            row.add_suffix(b)
+            grp.add(row)
+        if not found:
+            grp.add(Adw.ActionRow(title="No programs found", subtitle="Use Choose a Program… below"))
+        page.add(grp)
+        other = Adw.PreferencesGroup()
+        pick = Adw.ButtonRow(title="Choose a Program…", start_icon_name="document-open-symbolic")
+        pick.connect("activated", self._choose)
+        other.add(pick)
+        page.add(other)
+        tv.set_content(page)
+        self.set_child(tv)
+
+    def _add(self, name, path):
+        if self.win._program_change(lambda: companions.add(name, path), f"{name} will start with MSFS") is False:
+            self.close()
+
+    def _choose(self, *_):
+        dlg = Gtk.FileDialog(title="Choose a program in the sim's Windows setup", modal=True)
+        c = companions.drive_c()
+        if c:
+            dlg.set_initial_folder(Gio.File.new_for_path(c))
+        f = Gtk.FileFilter(name="Programs (.exe)")
+        f.add_pattern("*.exe")
+        f.add_pattern("*.EXE")
+        store_ = Gio.ListStore.new(Gtk.FileFilter)
+        store_.append(f)
+        dlg.set_filters(store_)
+
+        def done(d, res):
+            try:
+                path = d.open_finish(res).get_path()
+            except GLib.Error:
+                return
+            if path:
+                self._add(os.path.splitext(os.path.basename(path))[0], path)
+        dlg.open(self.win, None, done)
+
+
 class HelpDialog(Adw.Dialog):
     """The manual-install guide, a page per section, with this PC's own folder paths first."""
 
@@ -2111,6 +2308,11 @@ class PictureDialog(Adw.Dialog):
                                 max_children_per_line=4, min_children_per_line=2, column_spacing=8,
                                 row_spacing=8, valign=Gtk.Align.START)
         self.flow.connect("child-activated", self._on_pick)
+        self.empty_hint = Gtk.Label(wrap=True, xalign=0, visible=False,
+                                    label="No pictures came with this. Use Your Own Image… to pick one: a "
+                                          "screenshot from the sim works well. Restore Original undoes it.")
+        self.empty_hint.add_css_class("dim-label")
+        box.append(self.empty_hint)
         box.append(Gtk.ScrolledWindow(child=self.flow, vexpand=True, min_content_height=200))
         view.set_content(box)
 
@@ -2157,6 +2359,7 @@ class PictureDialog(Adw.Dialog):
         if target is not None:
             self.flow.select_child(target)
             self._on_pick(self.flow, target)
+        self.empty_hint.set_visible(not items)
         return False
 
     def _on_pick(self, _flow, child):
@@ -2293,6 +2496,13 @@ class App(Adw.Application):
             dlg = HelpDialog(win)
             dlg.present(win)
             dlg.listbox.select_row(dlg.listbox.get_row_at_index(int(os.environ["MLM_HELP"])))
+        if os.environ.get("MLM_ADDON_FILTER"):  # screenshot testing: an Add-ons filter
+            win.addon_filter = os.environ["MLM_ADDON_FILTER"]
+            win._fill_addons()
+        if os.environ.get("MLM_ADD_PROGRAM"):  # screenshot testing
+            AddProgramDialog(win).present(win)
+        if os.environ.get("MLM_RENAME"):  # screenshot testing: rename dialog for a package
+            win.rename(names.for_package(next(p for p in win.packages if p.name == os.environ["MLM_RENAME"])))
         if os.environ.get("MLM_JUMP"):  # screenshot testing: jump from Storage to a package
             GLib.timeout_add(1500, lambda: (win.jump_to_package(os.environ["MLM_JUMP"]), False)[1])
         if os.environ.get("MLM_SEARCH"):  # screenshot testing: type into every tab's search

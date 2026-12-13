@@ -469,7 +469,7 @@ class ConvertTests(unittest.TestCase):
         self.assertIn(self.ref_dfd, out)
         self.assertTrue(os.path.exists(os.path.join(liv, "texture.exterior", "WINGS.PNG.KTX2")))
         self.assertFalse(os.path.exists(os.path.join(liv, "texture.exterior", "OLDPART.PNG.KTX2")))
-        cfg = open(os.path.join(liv, "livery.cfg")).read()
+        cfg = core.read_text(os.path.join(liv, "livery.cfg"))
         self.assertIn('name="Acme Air"', cfg)
         self.assertNotIn("required_tags", cfg)
         self.assertIn("pat-acme-jet-livery-n123ab", self.convert.records())
@@ -482,6 +482,135 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(self.convert.records(), {})
         with self.assertRaises(core.InstallError):
             self.convert.revert("pat-acme-jet-livery-n123ab", self.community)
+
+
+class NameTests(unittest.TestCase):
+    def setUp(self):
+        from msfsmodmanager import names
+        self.names = names
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.community = os.path.join(self.d, "Packages", "Community")
+        os.makedirs(self.community)
+        self._saved = (core.DATA_HOME, core._community_cache)
+        core.DATA_HOME = os.path.join(self.d, "data")
+        core._community_cache = self.community
+
+    def tearDown(self):
+        core.DATA_HOME, core._community_cache = self._saved
+        self.tmp.cleanup()
+
+    def test_set_cfg_value_keeps_the_rest(self):
+        text = '[VERSION]\r\nmajor = 1\r\n\r\n[GENERAL]\r\nName = "Old"  ; note\r\nother=1\r\n'
+        out = self.names.set_cfg_value(text, "general", "name", "New One")
+        self.assertEqual(out, text.replace('"Old"', '"New One"'))
+        out = self.names.set_cfg_value("[FLTSIM.0]\ntitle=x\n[OTHER]\nui_variation=y\n", "FLTSIM.0",
+                                       "ui_variation", "Z")
+        self.assertEqual(out, '[FLTSIM.0]\nui_variation = "Z"\ntitle=x\n[OTHER]\nui_variation=y\n')
+
+    def test_rename_package_and_restore(self):
+        make_pkg(self.community, "acme-scenery")
+        p = next(p for p in core.scan_packages(self.community) if p.name == "acme-scenery")
+        subj = self.names.for_package(p)
+        self.assertIsNone(subj.original)
+        self.names.rename(subj, '  My "Field"  ')
+        p = next(p for p in core.scan_packages(self.community) if p.name == "acme-scenery")
+        self.assertEqual(p.title, "My Field")
+        subj = self.names.for_package(p)
+        self.assertEqual(subj.original, "acme-scenery")
+        self.names.rename(subj, "Second")            # renaming again keeps the first original
+        p = next(p for p in core.scan_packages(self.community) if p.name == "acme-scenery")
+        self.assertEqual(self.names.restore(self.names.for_package(p)), "acme-scenery")
+        p = next(p for p in core.scan_packages(self.community) if p.name == "acme-scenery")
+        self.assertEqual(p.title, "acme-scenery")
+        self.assertIsNone(self.names.for_package(p).original)
+
+    def test_rename_liveries_native_and_2020(self):
+        rel_n = "SimObjects/Airplanes/JET/liveries/me/One/livery.cfg"
+        rel_o = "SimObjects/Airplanes/JET_OLD/aircraft.cfg"
+        make_pkg(self.community, "my-liveries", extra_files={
+            rel_n: '[GENERAL]\nname="One"\n',
+            rel_o: '[VARIATION]\nbase_container="..\\JET"\n[FLTSIM.0]\ntitle="Old One"\n'})
+        lvs = {lv.name: lv for lv in core.scan(self.community)}
+        for old, new in (("One", "Uno"), ("Old One", "Vieja")):
+            self.names.rename(self.names.for_livery(lvs[old]), new)
+        lvs = {lv.name: lv for lv in core.scan(self.community)}
+        self.assertEqual(sorted(lvs), ["Uno", "Vieja"])
+        lay = core.read_json(os.path.join(self.community, "my-liveries", "layout.json"))
+        size = {e["path"]: e["size"] for e in lay["content"]}
+        self.assertEqual(size[rel_n], os.path.getsize(os.path.join(self.community, "my-liveries", rel_n)))
+        self.names.restore(self.names.for_livery(lvs["Vieja"]))      # the key didn't exist: removed again
+        self.assertNotIn("ui_variation", core.read_text(os.path.join(self.community, "my-liveries", rel_o)))
+        self.assertIn("Old One", {lv.name for lv in core.scan(self.community)})
+
+    def test_update_drops_a_stale_rename(self):
+        make_pkg(self.community, "acme-scenery")
+        p = core.scan_packages(self.community)[0]
+        self.names.rename(self.names.for_package(p), "Mine")
+        make_pkg(self.community, "acme-scenery", version="2.0.0")    # the add-on updated
+        p = core.scan_packages(self.community)[0]
+        self.assertIsNone(self.names.for_package(p).original)
+
+
+class CompanionTests(unittest.TestCase):
+    EXE_XML = ('<?xml version="1.0" encoding="Windows-1252"?>\r\n<SimBase.Document Type="SimConnect" version="1,0">'
+               '<Descr>SimConnect</Descr><Filename>SimConnect.xml</Filename><Disabled>False</Disabled>'
+               '<Launch.Addon><Name>Helper</Name><Disabled>False</Disabled>'
+               '<Path>C:\\users\\steamuser\\AppData\\Local\\Helper\\Helper.exe</Path></Launch.Addon>'
+               '</SimBase.Document>')
+
+    def setUp(self):
+        from msfsmodmanager import companions
+        self.c = companions
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.drive = os.path.join(self.d, "pfx", "drive_c")
+        self.roaming = os.path.join(self.drive, "users", "steamuser", "AppData", "Roaming", "MSFS")
+        self.community = os.path.join(self.roaming, "Packages", "Community")
+        os.makedirs(self.community)
+        self._saved = (core.DATA_HOME, core._community_cache)
+        core.DATA_HOME = os.path.join(self.d, "data")
+        core._community_cache = self.community
+        local = os.path.join(self.drive, "users", "steamuser", "AppData", "Local")
+        for rel in ("Helper/Helper.exe", "Programs/cabinsim/CabinSim.exe", "Programs/cabinsim/Uninstall CabinSim.exe",
+                    "Programs/cabinsim/resources/elevate.exe"):
+            os.makedirs(os.path.dirname(os.path.join(local, rel)), exist_ok=True)
+            open(os.path.join(local, rel), "w").close()
+        self.cabinsim = os.path.join(local, "Programs", "cabinsim", "CabinSim.exe")
+        with open(os.path.join(self.roaming, "exe.xml"), "w", newline="") as fh:
+            fh.write(self.EXE_XML)
+
+    def tearDown(self):
+        core.DATA_HOME, core._community_cache = self._saved
+        self.tmp.cleanup()
+
+    def test_read_suggest_add_toggle_remove(self):
+        (helper,) = self.c.read()
+        self.assertEqual((helper.name, helper.enabled, helper.found), ("Helper", True, True))
+        self.assertEqual(self.c.suggestions(), [("CabinSim", self.cabinsim)])
+        win = self.c.add("CabinSim", self.cabinsim)
+        self.assertEqual(win, "C:\\users\\steamuser\\AppData\\Local\\Programs\\cabinsim\\CabinSim.exe")
+        with self.assertRaises(core.InstallError):
+            self.c.add("again", self.cabinsim)
+        self.c.set_enabled(0, False)
+        progs = self.c.read()
+        self.assertEqual([(p.name, p.enabled) for p in progs], [("Helper", False), ("CabinSim", True)])
+        self.c.remove(0)
+        self.assertEqual([p.name for p in self.c.read()], ["CabinSim"])
+        raw = rb(os.path.join(self.roaming, "exe.xml"))
+        self.assertTrue(raw.startswith(b'<?xml version="1.0" encoding="Windows-1252"?>'))
+        self.assertIn(b'Type="SimConnect"', raw)
+        self.assertEqual(rb(os.path.join(core.DATA_HOME, "backups", "exe.xml.original")), self.EXE_XML.encode())
+        self.assertEqual(self.c.suggestions(), [])
+
+    def test_no_exe_xml_yet(self):
+        os.remove(os.path.join(self.roaming, "exe.xml"))
+        self.assertEqual(self.c.read(), [])
+        self.c.add("", self.cabinsim)
+        (p,) = self.c.read()
+        self.assertEqual(p.name, "CabinSim")
+        with self.assertRaises(core.InstallError):
+            self.c.add("x", os.path.join(self.d, "elsewhere.exe"))
 
 
 class PictureTests(unittest.TestCase):
@@ -560,6 +689,24 @@ class PictureTests(unittest.TestCase):
         self.pictures.restore(subject)
         self.assertEqual((rb(main), rb(red), rb(main2)), before)   # each its own original back
         self.assertEqual(core.layout_problems(pkg), [])
+
+    def test_scenery_without_a_picture_gets_one_and_restore_removes_it(self):
+        pkg = make_pkg(self.community, "acme-airport-kxyz")
+        p = next(p for p in core.scan_packages(self.community) if p.name == "acme-airport-kxyz")
+        self.assertEqual(p.thumbnail, "")
+        subj = self.pictures.AircraftPicture(p)
+        thumb = os.path.join(pkg, "ContentInfo", "acme-airport-kxyz", "Thumbnail.jpg")
+        self.assertEqual([t[0] for t in subj.targets], [thumb])
+        self.pictures.apply(subj, self.png(os.path.join(self.d, "shot.png"), 1920, 1080))
+        self.assertEqual(self.GdkPixbuf.Pixbuf.get_file_info(thumb)[1:], (412, 170))
+        lay = {e["path"] for e in core.read_json(os.path.join(pkg, "layout.json"))["content"]}
+        self.assertIn("ContentInfo/acme-airport-kxyz/Thumbnail.jpg", lay)
+        p = next(p for p in core.scan_packages(self.community) if p.name == "acme-airport-kxyz")
+        self.assertEqual(p.thumbnail, thumb)
+        self.pictures.restore(self.pictures.AircraftPicture(p))
+        self.assertFalse(os.path.exists(thumb))
+        lay = {e["path"] for e in core.read_json(os.path.join(pkg, "layout.json"))["content"]}
+        self.assertNotIn("ContentInfo/acme-airport-kxyz/Thumbnail.jpg", lay)
 
     def test_single_livery_package_picture(self):
         pkg, lv = self.livery()

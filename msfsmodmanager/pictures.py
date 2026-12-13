@@ -274,7 +274,20 @@ def _aircraft_targets(package, liveries):
     if thumb:
         add(_keep_size(thumb, (412, 170)))
     if package.category != "Aircraft":     # other add-ons: just the package picture
-        return targets, []
+        if not thumb:                      # none yet: give it one where MSFS's Content Manager looks
+            ci = core._ci(pkg, "ContentInfo") or os.path.join(pkg, "ContentInfo")
+            d = core._ci(ci, package.name) or os.path.join(ci, package.name)
+            add((os.path.join(d, "Thumbnail.jpg"), (412, 170), "jpeg"))
+        for d, dirs, files in os.walk(pkg):   # pictures the author put in the package (not textures)
+            depth = os.path.relpath(d, pkg).count(os.sep) + (d != pkg)
+            dirs[:] = [x for x in dirs if depth == 0 and x.lower() == "contentinfo" or depth == 1]
+            for f in sorted(files):
+                full = os.path.join(d, f)
+                if f.lower().endswith(IMAGE_EXT) and os.path.normcase(full) not in seen:
+                    extras.append((full, "From the add-on"))
+            if len(extras) >= 40:
+                break
+        return targets, extras
     own = [lv for lv in liveries if lv.package == package.name and lv.builtin]
     for lv in own:                       # 2024-style aircraft: the livery that comes with it
         for t in thumbnail_targets(lv):

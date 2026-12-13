@@ -293,6 +293,7 @@ class Livery:
     builtin: bool = False
     legacy: bool = False     # old-style livery (base_container); for the Maddog this means unconverted
     extra: dict = field(default_factory=dict)
+    enabled: bool = True     # False: its package is switched off (in Community-disabled)
 
     @property
     def aircraft_label(self):
@@ -384,6 +385,18 @@ def scan(community=None):
                     registration=cfg_value(raw, "atc_id"), airline=cfg_value(raw, "icao_airline"),
                     package=pkg, path=acdir, thumbnail=_thumb(tdir),
                     variant=MADDOG_VARIANTS.get(target.upper(), ""), legacy=True, builtin=ships_aircraft))
+    return out
+
+
+def scan_all(community=None):
+    """scan(), plus the liveries in switched-off packages (enabled=False)."""
+    community = community or community_path()
+    out = scan(community)
+    off = disabled_path(community)
+    if os.path.isdir(off):
+        for lv in scan(off):
+            lv.enabled = False
+            out.append(lv)
     return out
 
 

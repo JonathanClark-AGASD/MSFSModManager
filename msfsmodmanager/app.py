@@ -448,10 +448,21 @@ class Window(Adw.ApplicationWindow):
         q = self._query(self.all_search)
         maddog = self.aircraft_filter == core.MADDOG_AIRCRAFT
         self.variant_group.set_visible(maddog)
+        def match(lv):
+            return self._livery_hit(lv, q) and (not maddog or self._variant_match(lv))
         for grp in getattr(self, "_groups", []):
             hits = 0
             for row in grp.rows:
-                hit = self._livery_hit(row.livery, q) and (not maddog or self._variant_match(row.livery))
+                if row.livery is None:              # a pack: shown when any of its liveries matches
+                    pack_hit = bool(q) and q in row.package.title.lower()
+                    shown = [r for r in row.children if pack_hit or match(r.livery)]
+                    for r in row.children:
+                        r.set_visible(r in shown)
+                    hit = bool(shown)
+                    if q and shown and not pack_hit:
+                        row.set_expanded(True)
+                else:
+                    hit = match(row.livery)
                 row.set_visible(hit)
                 hits += hit
             grp.set_visible(hits > 0 and self.aircraft_filter in ("all", grp.aircraft))
@@ -461,7 +472,7 @@ class Window(Adw.ApplicationWindow):
     def refresh(self):
         found = bool(core.community_path(refresh=True))
         self.outer.set_visible_child_name("app" if found else "setup")
-        self.liveries = core.scan()
+        self.liveries = core.scan_all()
         self.packages = core.scan_packages()
         self._livery_sizes = {}
         self._study_conversions()
@@ -561,7 +572,7 @@ class Window(Adw.ApplicationWindow):
             self.convert_targets, self.converted = [], {}
         self.convertible = {}
         for lv in self.liveries:
-            if lv.legacy and not lv.builtin:
+            if lv.legacy and not lv.builtin and lv.enabled:
                 c = convert.check(os.path.join(lv.path, "aircraft.cfg"), self.convert_targets)
                 if c.ok:
                     self.convertible[lv.path] = c
@@ -589,6 +600,7 @@ class Window(Adw.ApplicationWindow):
         return self.variant == "all" or lv.variant in ("", self.variant)
 
     def _fill_all(self):
+        self._pkg_by_name = {p.name: p for p in self.packages}
         while (child := self.all_box.get_first_child()) is not None:
             self.all_box.remove(child)
         groups = core.group_by_aircraft(self.liveries)
@@ -602,8 +614,21 @@ class Window(Adw.ApplicationWindow):
             grp = Adw.PreferencesGroup(title=GLib.markup_escape_text(core.pretty_aircraft(ac)),
                                        description=self._livery_total(items))
             grp.rows = []
+            packs = {}
+            for lv in items:
+                if not lv.builtin:
+                    packs.setdefault(lv.package, []).append(lv)
+            done = set()
             for lv in sorted(items, key=lambda x: (not x.builtin, x.name.lower())):
-                row = self._row(lv)
+                pkg = self._pkg_by_name.get(lv.package)
+                if pkg is not None and len(packs.get(lv.package, ())) > 1:
+                    if lv.package not in done:      # a pack: one row that opens to its liveries
+                        done.add(lv.package)
+                        row = self._pack_row(pkg, sorted(packs[lv.package], key=lambda x: x.name.lower()))
+                        grp.rows.append(row)
+                        grp.add(row)
+                    continue
+                row = self._row(lv, pkg)
                 row.livery = lv
                 grp.rows.append(row)
                 grp.add(row)
@@ -613,7 +638,58 @@ class Window(Adw.ApplicationWindow):
             self.all_box.append(grp)
         self._apply_all_search()
 
-    def _row(self, lv):
+    def _pack_row(self, p, lvs):
+        """A livery pack: switch, picture, rename and remove for the whole pack; opens to its liveries."""
+        exp = Adw.ExpanderRow(title=GLib.markup_escape_text(p.title), title_lines=1, subtitle_lines=1,
+                              subtitle=GLib.markup_escape_text(
+                                  f"Pack of {plural(len(lvs))} · {core.human_size(p.size)}  —  {p.name}"))
+        exp.livery, exp.package, exp.children = None, p, []
+        pic = placeholder_picture(ROW_THUMB_W, ROW_THUMB_H, "row-thumb")
+        pic.set_valign(Gtk.Align.CENTER)
+        pic.set_margin_top(6)
+        pic.set_margin_bottom(6)
+        THUMBS.get(p.thumbnail or lvs[0].thumbnail, ROW_THUMB_W, ROW_THUMB_H, pic)
+        exp.add_prefix(Adw.Clamp(child=pic, maximum_size=ROW_THUMB_W, tightening_threshold=ROW_THUMB_W))
+        suffixes = []
+        if p.enabled:
+            pick = self._package_picture_action(p)
+            if pick:
+                pb = Gtk.Button(icon_name="mlm-insert-image-symbolic", valign=Gtk.Align.CENTER,
+                                tooltip_text="Change the pack's picture (here and in the MSFS Content Manager)")
+                pb.add_css_class("flat")
+                pb.connect("clicked", lambda *_, f=pick[1]: f())
+                suffixes.append(pb)
+            rn = Gtk.Button(icon_name="mlm-document-edit-symbolic", valign=Gtk.Align.CENTER,
+                            tooltip_text="Rename the pack (here and in the MSFS Content Manager)")
+            rn.add_css_class("flat")
+            rn.connect("clicked", lambda *_: self.rename(names.for_package(p)))
+            suffixes.append(rn)
+        suffixes.append(self._package_switch(p, f"the whole pack ({plural(len(lvs))})"))
+        rm = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove the whole pack",
+                        valign=Gtk.Align.CENTER)
+        rm.add_css_class("flat")
+        rm.connect("clicked", lambda *_: self.confirm_remove_addon(p))
+        suffixes.append(rm)
+        for w in reversed(suffixes):          # ExpanderRow packs suffixes from the right
+            exp.add_suffix(w)
+        if not p.enabled:
+            exp.add_css_class("dim-label")
+        for lv in lvs:
+            r = self._row(lv)
+            r.livery = lv
+            exp.add_row(r)
+            exp.children.append(r)
+        return exp
+
+    def _package_switch(self, p, what="its package"):
+        sw = Gtk.Switch(active=p.enabled, valign=Gtk.Align.CENTER,
+                        tooltip_text=f"Loaded by MSFS (switches {what})" if p.enabled
+                        else f"Switched off: MSFS doesn't load it (switches {what})")
+        sw.connect("state-set", lambda _s, state: self.on_toggle_addon(p, state))
+        return sw
+
+    def _row(self, lv, pkg=None):
+        """A livery. With pkg (a package holding only this livery) it also gets the package's switch."""
         row = Adw.ActionRow(title=GLib.markup_escape_text(lv.name),
                             subtitle=GLib.markup_escape_text(f"{self._livery_text(lv)}  —  {lv.package}"),
                             subtitle_lines=1, title_lines=1)
@@ -625,8 +701,8 @@ class Window(Adw.ApplicationWindow):
         row.add_prefix(Adw.Clamp(child=pic, maximum_size=ROW_THUMB_W, tightening_threshold=ROW_THUMB_W))
         if lv.is_maddog and lv.variant:
             row.add_suffix(pill(core.VARIANT_LABEL[lv.variant]))
-        if lv.legacy and not lv.builtin:
-            row.add_suffix(pill("2020 format", "legacy"))
+        if lv.legacy and not lv.builtin and (lv.is_maddog or lv.path in getattr(self, "convertible", {})):
+            row.add_suffix(pill("2020 format", "legacy"))   # only where that keeps it from loading
         if lv.package in getattr(self, "converted", {}):
             row.add_suffix(pill("Converted", "converted"))
             rv = Gtk.Button(label="Revert to Original", valign=Gtk.Align.CENTER,
@@ -644,6 +720,15 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(cv)
         if lv.builtin:
             row.add_suffix(pill("Included", "builtin"))
+        elif not lv.enabled:                        # switched off: switch it on to change it
+            if pkg is not None:
+                row.add_suffix(self._package_switch(pkg))
+                btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery",
+                                 valign=Gtk.Align.CENTER)
+                btn.add_css_class("flat")
+                btn.connect("clicked", lambda *_: self.confirm_remove_addon(pkg))
+                row.add_suffix(btn)
+            row.add_css_class("dim-label")
         else:
             if pictures:
                 pbtn = Gtk.Button(icon_name="mlm-insert-image-symbolic", tooltip_text="Change picture",
@@ -656,6 +741,8 @@ class Window(Adw.ApplicationWindow):
             rn.add_css_class("flat")
             rn.connect("clicked", lambda *_: self.rename(names.for_livery(lv)))
             row.add_suffix(rn)
+            if pkg is not None:
+                row.add_suffix(self._package_switch(pkg))
             btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery", valign=Gtk.Align.CENTER)
             btn.add_css_class("flat")
             btn.connect("clicked", lambda *_: self.confirm_remove(lv))
@@ -1093,13 +1180,14 @@ class Window(Adw.ApplicationWindow):
             self.variant_group.set_active_name("all")
             self.all_search.set_text("")
             self._apply_all_search()
-            target = next((r for g in getattr(self, "_groups", []) for r in g.rows
-                           if r.livery.package == name), None)
+            for g in getattr(self, "_groups", []):
+                for r in g.rows:
+                    if (r.livery is None and r.package.name == name) or \
+                            (r.livery is not None and r.livery.package == name):
+                        target = target or r
         if target is None:   # anything else, or not found above: the Add-ons tab lists every package
             self.stack.set_visible_child_name("addons")
-            tg = self.addon_bar.get_first_child()
-            if tg is not None:
-                tg.set_active_name("all")
+            self._select_addon_cat("all")
             self.addon_search.set_text("")
             self._apply_addon_filter()
             target = next((r for g in getattr(self, "_addon_groups", []) for r in g.rows
@@ -1157,14 +1245,21 @@ class Window(Adw.ApplicationWindow):
                       "Scenery": "mlm-mark-location-symbolic", "Utilities & Mods": "mlm-applications-utilities-symbolic"}
 
     def _build_addons_page(self):
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer = Gtk.Box()
+        # side menu: the kinds of add-on, then what the sim itself runs and sells
+        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=230)
+        self.addon_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        sidebar.append(Gtk.ScrolledWindow(child=self.addon_bar, vexpand=True,
+                                          hscrollbar_policy=Gtk.PolicyType.NEVER))
+        self.profile_btn = Gtk.MenuButton(label="Profiles", tooltip_text="Saved sets of add-ons to switch on and off together",
+                                          always_show_arrow=True, margin_start=12, margin_end=12, margin_bottom=12)
+        sidebar.append(self.profile_btn)
+        outer.append(sidebar)
+        outer.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        outer.append(page)
         self.addon_filter = "all"
         bar = Gtk.Box(spacing=12, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
-        self.addon_bar = Gtk.Box()
-        bar.append(self.addon_bar)
-        self.profile_btn = Gtk.MenuButton(label="Profiles", tooltip_text="Saved sets of add-ons to switch on and off together",
-                                          always_show_arrow=True)
-        bar.append(self.profile_btn)
         act = Gio.SimpleAction.new("apply-profile", GLib.VariantType.new("s"))
         act.connect("activate", lambda _a, v: self.apply_profile(v.get_string()))
         self.add_action(act)
@@ -1174,8 +1269,6 @@ class Window(Adw.ApplicationWindow):
         act = Gio.SimpleAction.new("save-profile", None)
         act.connect("activate", lambda *_: self.save_profile())
         self.add_action(act)
-        self.addon_bar.set_valign(Gtk.Align.START)
-        self.profile_btn.set_valign(Gtk.Align.START)
         side, self.addon_search = self._search_side("Search add-ons", self._apply_addon_filter)
         side.set_hexpand(True)
         bar.append(side)
@@ -1189,44 +1282,60 @@ class Window(Adw.ApplicationWindow):
         self.addon_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                  margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
         page.append(Gtk.ScrolledWindow(child=Adw.Clamp(child=self.addon_box, maximum_size=1000), vexpand=True))
-        return page
+        return outer
 
     def _fill_addons(self):
         while (child := self.addon_bar.get_first_child()) is not None:
             self.addon_bar.remove(child)
         while (child := self.addon_box.get_first_child()) is not None:
             self.addon_box.remove(child)
+        # aircraft live on the Aircraft tab and liveries on the Liveries tab; a livery package the
+        # Liveries tab can't show (no livery found in it) stays here
+        with_liveries = {lv.package for lv in self.liveries}
+        shown = [p for p in self.packages if p.category != "Aircraft"
+                 and not (p.category == "Liveries" and p.name in with_liveries)]
         by_cat = {}
-        for p in self.packages:
+        for p in shown:
             by_cat.setdefault(p.category, []).append(p)
         try:
             self.store_items = store.store_addons()
         except Exception:   # the Store list is extra: never let it stop the tab
             self.store_items = []
-        tg = Adw.ToggleGroup()
-        tg.add(Adw.Toggle(name="all", label=f"All  {len(self.packages)}"))
-        for cat in core.CATEGORY_ORDER:
-            if cat in by_cat:
-                tg.add(Adw.Toggle(name=cat, label=f"{cat}  {len(by_cat[cat])}"))
-        if self.store_items:
-            tg.add(Adw.Toggle(name="Store", label=f"MSFS Store  {len(self.store_items)}",
-                              tooltip="Add-ons from the in-sim Marketplace"))
         try:
             self.programs, self.programs_error = companions.read(), ""
         except core.InstallError as e:
             self.programs, self.programs_error = [], str(e)
-        tg.add(Adw.Toggle(name="Programs", label=f"Side Programs  {len(self.programs)}",
-                          tooltip="Programs MSFS starts with it"))
-        if self.addon_filter not in ("all", "Store", "Programs") and self.addon_filter not in by_cat or \
-                (self.addon_filter == "Store" and not self.store_items):
+        entries = [("all", "All add-ons", "mlm-addon-symbolic", len(shown))]
+        entries += [(cat, cat, self.CATEGORY_ICONS.get(cat, "mlm-package-x-generic-symbolic"), len(by_cat[cat]))
+                    for cat in core.CATEGORY_ORDER if cat in by_cat]
+        sim = [("Programs", "Side Programs", "mlm-application-x-executable-symbolic", len(self.programs))]
+        if self.store_items:
+            sim.append(("Store", "MSFS Store", "mlm-package-x-generic-symbolic", len(self.store_items)))
+        names_ = {e[0] for e in entries + sim}
+        if self.addon_filter not in names_:
             self.addon_filter = "all"
-        tg.set_active_name(self.addon_filter)
-        tg.connect("notify::active-name", self._on_addon_cat)
-        self.addon_bar.append(tg)
+        self.addon_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.addon_list.add_css_class("navigation-sidebar")
+        self.addon_list.set_header_func(self._addon_list_header)
+        for name, label, icon, n in entries + sim:
+            box = Gtk.Box(spacing=10, margin_top=4, margin_bottom=4)
+            box.append(Gtk.Image(icon_name=icon))
+            box.append(Gtk.Label(label=label, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END))
+            cnt = Gtk.Label(label=str(n))
+            cnt.add_css_class("dim-label")
+            box.append(cnt)
+            row = Gtk.ListBoxRow(child=box)
+            row.cat = name
+            row.first_sim = name == sim[0][0]
+            self.addon_list.append(row)
+            if name == self.addon_filter:
+                self.addon_list.select_row(row)
+        self.addon_list.connect("row-selected", self._on_addon_cat)
+        self.addon_bar.append(self.addon_list)
         self._fill_profile_menu()
-        on = sum(p.enabled for p in self.packages)
-        off = len(self.packages) - on
-        size_on = sum(p.size for p in self.packages if p.enabled)
+        on = sum(p.enabled for p in shown)
+        off = len(shown) - on
+        size_on = sum(p.size for p in shown if p.enabled)
         self.addon_status.set_label(f"{on} enabled ({core.human_size(size_on)})"
                                     + (f" · {off} disabled" if off else ""))
         self._addon_groups = []
@@ -1424,9 +1533,29 @@ class Window(Adw.ApplicationWindow):
             row.add_css_class("dim-label")
         return row
 
-    def _on_addon_cat(self, tg, *_):
-        self.addon_filter = tg.get_active_name() or "all"
+    def _on_addon_cat(self, _lb, row):
+        if row is None:
+            return
+        self.addon_filter = row.cat
         self._apply_addon_filter()
+
+    @staticmethod
+    def _addon_list_header(row, before):
+        if getattr(row, "first_sim", False):
+            lab = Gtk.Label(label="With the sim", xalign=0, margin_start=12, margin_top=12, margin_bottom=4)
+            lab.add_css_class("dim-label")
+            lab.add_css_class("caption-heading")
+            row.set_header(lab)
+        else:
+            row.set_header(None)
+
+    def _select_addon_cat(self, name):
+        row = self.addon_list.get_first_child()
+        while row is not None:
+            if getattr(row, "cat", None) == name:
+                self.addon_list.select_row(row)
+                return
+            row = row.get_next_sibling()
 
     def _apply_addon_filter(self):
         q = self.addon_search.get_text().strip().lower()

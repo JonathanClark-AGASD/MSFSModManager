@@ -508,6 +508,14 @@ class NameTests(unittest.TestCase):
                                        "ui_variation", "Z")
         self.assertEqual(out, '[FLTSIM.0]\nui_variation = "Z"\ntitle=x\n[OTHER]\nui_variation=y\n')
 
+    def test_scan_all_includes_switched_off_liveries(self):
+        make_pkg(self.community, "on-livery", extra_files={
+            "SimObjects/Airplanes/JET/liveries/me/On/livery.cfg": '[GENERAL]\nname="On"\n'})
+        make_pkg(core.disabled_path(self.community), "off-livery", extra_files={
+            "SimObjects/Airplanes/JET/liveries/me/Off/livery.cfg": '[GENERAL]\nname="Off"\n'})
+        self.assertEqual([lv.name for lv in core.scan(self.community)], ["On"])
+        self.assertEqual({lv.name: lv.enabled for lv in core.scan_all(self.community)}, {"On": True, "Off": False})
+
     def test_rename_package_and_restore(self):
         make_pkg(self.community, "acme-scenery")
         p = next(p for p in core.scan_packages(self.community) if p.name == "acme-scenery")

@@ -14,7 +14,9 @@ checks it, fixes its file list if the author's is wrong and puts it in your Comm
   downloaded to your PC (MSFS streams its built-in aircraft, so only those appear).
 - **Liveries** tab: every livery in Community, with a filter for each aircraft. Choosing
   **Maddog X** adds MD-82 / MD-83 / MD-88 filters; this replaces the Fly the Maddog X's own livery
-  manager, which doesn't run under Proton.
+  manager, which doesn't run under Proton. Each livery package has an on/off switch, and a pack
+  with several liveries is one row that opens to show them (switch, rename, picture or remove the
+  whole pack there). Switched-off liveries stay listed, dimmed.
 - **Storage** tab: how much space Flight Simulator takes on this PC in total, split by kind (add-on
   aircraft, liveries, other add-ons, stock aircraft, other sim content, streamed and rolling cache,
   the game itself), then every item biggest first. Also shows free space on the drive.
@@ -23,10 +25,10 @@ checks it, fixes its file list if the author's is wrong and puts it in your Comm
   the menu.
 - **Search** on every tab: by livery name, registration, airline, package, aircraft or maker.
 - Each livery shows how much space it takes, with a total per aircraft.
-- **Add-ons** tab: every Community package by category (Aircraft, Liveries, Scenery,
-  Utilities & Mods), with search, an on/off switch and a remove button. An **MSFS Store** section
-  lists what you have from the in-sim Marketplace (maker, made for 2020 or 2024, on or off, and
-  whether it's downloaded or streamed). The sim manages those, so the list is read-only.
+- **Add-ons** tab: scenery, utilities and other add-ons that aren't aircraft or liveries, with a
+  side menu for each kind, search, an on/off switch and a remove button. Under **With the sim**:
+  **MSFS Store** lists what you have from the in-sim Marketplace (maker, made for 2020 or 2024, on
+  or off, downloaded or streamed; read-only, the sim manages those).
 - **Side Programs** (Add-ons tab): the Windows programs MSFS starts with it (its `exe.xml`), such as
   CabinSim, CrossCheck or an aircraft's helper app. Switch one off, take it off the list, or
   **Add Program…** from the ones installed in the sim's Windows setup. **Launch** starts one right

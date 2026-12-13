@@ -1,0 +1,129 @@
+# MSFS 24 Mod Manager: notes for Claude
+
+GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-ons on Linux
+(Steam/Proton). Public repo: JonathanClark-AGASD/MSFSModManager. Flatpak ID
+`io.github.JonathanClark_AGASD.MSFSModManager`. Plans live in `docs/v0.5-ideas.md`.
+
+## Ground rules (from the maintainer)
+
+- **Ask before every GitHub action**: push, tag, release, workflow run, secrets, Pages or
+  repo settings. Each one, every time, unless the user's message plainly asks for it. Local
+  work (code, tests, local Flatpak build, local commits) is fine without asking.
+- **Never move or delete a tag.** If a release build fails, fix on main and re-run the release
+  workflow for the existing tag (`gh workflow run release.yml --ref main -f tag=vX.Y.Z`), or ship
+  a new patch version.
+- **Commits**: author `JClark <338654851+JonathanClark-AGASD@users.noreply.github.com>`. Never put
+  the maintainer's school email anywhere in the repo, commits or GitHub.
+- **Flathub**: Claude must not write Flathub manifests or submission PR text, or open/automate a
+  submission (Flathub's AI policy). The maintainer does that themself if ever.
+- **Don't show the user's Xbox gamertag** (a folder name under the sim's Roaming folder) in the
+  UI, docs or screenshots. Find such folders generically (`<Roaming>/*/Content.xml`).
+- **Safety model**: the app refuses downloads that contain programs (exe, dll, scripts). Windows
+  installers run only when the user picks one and confirms, and only while the sim is closed.
+  No DRM/Store workarounds, no downloading add-ons from websites, no cracked add-ons.
+- **Clean-room**: build from file formats, never by reverse-engineering other managers (e.g.
+  Leonardo's Maddog Manager).
+- The README and release notes disclose that the code was written with Claude. Keep that.
+
+## Environment
+
+- Claude's shell is an Ubuntu container **without GTK4**. The app runs on the **Bazzite host**:
+  prefix host commands with `distrobox-host-exec`. `$HOME` is shared, so paths match.
+- The sim (Proton prefix): `~/.local/share/Steam/steamapps/compatdata/2537590/pfx`. Settings folder
+  `…/drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024/` holds `exe.xml`,
+  `UserCfg.opt` and `Packages/` (`Community`, `Community2024`, `Community-disabled`, `Official2020`,
+  `Official2024`, `StreamedPackages`).
+- App data: `~/.local/share/msfs-mod-manager/` (settings.json, backups/, names/, pictures/,
+  converted/). The sandboxed Flatpak uses `~/.var/app/<ID>/` instead.
+- **This is the maintainer's real sim install.** Screenshot runs only look. Never trigger installs,
+  removals, conversions or exe.xml changes on it unless the user asked for that change.
+
+## Layout
+
+- `msfs-mod-manager`: launcher and CLI (`list`, `install FILE... [--replace]`).
+- `msfsmodmanager/core.py`: finding the sim, scanning, installing, removing, profiles.
+- `app.py`: the whole UI (one big file: Window, dialogs, the side menus `_with_side_menu` /
+  `_side_menu`, the screenshot hooks near the end).
+- `aircraft.py`, `storage.py`, `store.py` (MSFS Store list), `convert.py` (2020→2024 livery
+  converter + Revert), `ktx.py` (DDS→KTX2), `names.py` (rename), `pictures.py`, `companions.py`
+  (exe.xml side programs), `installers.py` (Windows installers in the prefix), `help.py`
+  (renders `data/help/manual-install.md`).
+- `tests/test_core.py`: unittest, synthetic temp folders, needs no sim.
+- `io.github.JonathanClark_AGASD.MSFSModManager.yml`: Flatpak manifest.
+  `data/…metainfo.xml`: release notes per version (`appstreamcli validate`).
+
+## Tests
+
+```bash
+python3 -I -m unittest discover -s tests                                              # container
+distrobox-host-exec sh -c 'cd ~/git/msfs-mod-manager && python3 -I -m unittest discover -s tests'
+```
+
+CI has **no PyGObject**: tests that need `gi` must carry
+`@unittest.skipUnless(__import__("importlib").util.find_spec("gi"), "needs PyGObject")` directly
+above their class. Before any release, also run in a venv without gi (the v0.4.0 build failed on
+this):
+
+```bash
+python3 -m venv --without-pip ~/.cache/mlm-nogi && ~/.cache/mlm-nogi/bin/python -I -m unittest discover -s tests
+```
+
+## Screenshots (to check UI work)
+
+The app has a screenshot mode: it opens, waits, saves a PNG and quits. Run on the host:
+
+```bash
+distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus MLM_SHOT_DELAY_MS=3000 \
+  timeout 50 python3 ./msfs-mod-manager --page aircraft --screenshot ~/.cache/mlm-shots/x.png
+```
+
+- `--page`: `aircraft`, `all` (Liveries tab), `addons`, `storage`, `maddog` (Liveries filtered
+  to the Maddog X).
+- Hooks (env vars, add before `timeout`): `MLM_SEARCH=<text>`, `MLM_JUMP=<package>` (jump from
+  Storage), `MLM_HELP=<page index>`, `MLM_AIRCRAFT=<folder>` (Liveries menu entry),
+  `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store`,
+  `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
+  `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
+  `MLM_PREFS=1`, `MLM_ADD_PROGRAM=1`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`.
+- Popovers (menus) don't show in screenshots. Look at every shot before calling UI work done.
+- Inside the Flatpak: `flatpak run --env=MLM_SHOT_DELAY_MS=3000 <ID> --page X --screenshot
+  ~/.var/app/<ID>/cache/x.png` (the sandbox can't write `~/.cache`), then move the file.
+- Starting Proton programs from a host shell needs `DISPLAY=:0 XAUTHORITY=/run/user/1000/xauth_*`.
+
+## Local Flatpak test build (so the maintainer can try changes)
+
+```bash
+ID=io.github.JonathanClark_AGASD.MSFSModManager; C=$HOME/.cache/mlm-flatpak
+distrobox-host-exec sh -c "cd ~/git/msfs-mod-manager && flatpak run --env=FLATPAK_USER_DIR=\$HOME/.local/share/flatpak --command=flatpak-builder org.flatpak.Builder --user --force-clean --disable-rofiles-fuse --default-branch=local --repo=$C/localrepo --state-dir=$C/state $C/build $ID.yml > $C/build.log 2>&1; echo build=\$?"
+```
+
+- First time: `flatpak remote-add --user --no-gpg-verify msfs-mod-manager-local $C/localrepo`,
+  `flatpak install --user -y msfs-mod-manager-local $ID//local`, `flatpak make-current --user $ID local`.
+  Later: `flatpak update --user -y $ID//local`. The manifest must live under `$HOME`.
+- `flatpak ps` shows whether the app is open; tell the user to restart it after an update.
+- After a release: `flatpak update --user -y $ID//stable`, `flatpak make-current --user $ID stable`,
+  uninstall `$ID//local`, `flatpak remote-delete --user msfs-mod-manager-local`. Then refresh the
+  Desktop shortcut (`~/Desktop/$ID.desktop` is a copy of the exported .desktop file and hard-codes
+  the branch): copy it again from `~/.local/share/flatpak/exports/share/applications/`.
+
+## Releasing (only with the user's OK)
+
+1. Bump `msfsmodmanager/__init__.py`, add a `<release>` to the metainfo (validate it), update the
+   README example tag. Run both test setups (with and without gi). Commit.
+2. Push main, then an annotated tag `vX.Y.Z`, then `gh release create vX.Y.Z --prerelease
+   --title "vX.Y.Z — early build" --notes-file <notes>` (same structure as earlier releases: New,
+   Install / update, new permissions if any, How it was made).
+3. `.github/workflows/release.yml` tests, builds and signs the Flatpak, deploys the update channel
+   to GitHub Pages and attaches the `.flatpak` to the release. Watch it with `gh run watch`.
+   Never print, copy or commit the signing key or its local backup.
+
+## Working efficiently
+
+- One fresh session per feature; plans in `docs/`.
+- Delegate routine work to subagents on cheaper models: Haiku for searching code, running tests,
+  reading logs and checking screenshots; Sonnet for writing a feature to a settled spec. Keep
+  design decisions, UI polish, tricky format work (converter, KTX2) and the final review of diffs
+  and screenshots in the main session.
+- Subagents start without this conversation: give them file names, the exact behaviour wanted
+  and how to verify it, and point them at this file.

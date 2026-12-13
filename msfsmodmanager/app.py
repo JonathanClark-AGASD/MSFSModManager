@@ -399,6 +399,7 @@ class Window(Adw.ApplicationWindow):
         self.maddog_count = Gtk.Label(hexpand=True, xalign=1)
         self.maddog_count.add_css_class("dim-label")
         bar.append(self.maddog_count)
+        bar.append(self._picture_size_switch())
         settings = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Maddog X settings (sound, lights, crew)")
         settings.add_css_class("flat")
         settings.connect("clicked", lambda *_: self.show_maddog_settings())
@@ -427,9 +428,18 @@ class Window(Adw.ApplicationWindow):
         # one tab per aircraft; scrolls sideways if there are many
         self.aircraft_filter = "all"
         self.aircraft_bar = Gtk.Box(margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
+        self.aircraft_bar.set_margin_end(0)
         bar_scroll = Gtk.ScrolledWindow(child=self.aircraft_bar, vscrollbar_policy=Gtk.PolicyType.NEVER,
-                                        hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True)
-        page.append(bar_scroll)
+                                        hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True,
+                                        hexpand=True)
+        top = Gtk.Box(spacing=12)
+        top.append(bar_scroll)
+        switch = self._picture_size_switch()
+        switch.set_margin_end(18)
+        switch.set_margin_top(6)
+        switch.set_valign(Gtk.Align.CENTER)
+        top.append(switch)
+        page.append(top)
         self.all_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
         clamp = Adw.Clamp(child=self.all_box, maximum_size=960)
@@ -678,6 +688,7 @@ class Window(Adw.ApplicationWindow):
         self.aircraft_status = Gtk.Label(hexpand=True, xalign=1)
         self.aircraft_status.add_css_class("dim-label")
         bar.append(self.aircraft_status)
+        bar.append(self._picture_size_switch())
         page.append(bar)
         self.aircraft_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                     margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)

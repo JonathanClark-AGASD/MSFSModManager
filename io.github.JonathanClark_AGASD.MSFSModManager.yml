@@ -8,6 +8,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
+  # runs Windows add-on installers in MSFS's Proton prefix on the host (only ones the user picks)
+  - --talk-name=org.freedesktop.Flatpak
   # Steam libraries, where MSFS 2024 and its Proton prefix live
   - --filesystem=~/.local/share/Steam
   - --filesystem=~/.steam:ro

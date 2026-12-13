@@ -12,6 +12,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from msfsmodmanager import core, ktx  # noqa: E402
 
 
+def rb(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
 def make_dds_bc1(path, w=8, h=8, mips=2):
     """Tiny legacy-header DXT1 DDS with recognisable block bytes."""
     hdr = bytearray(128)
@@ -247,15 +252,148 @@ class NewFeatureTests(unittest.TestCase):
                        extra_files={"Data/maddogx.ini": "[SYSTEM]\r\n; comment\r\nPNFCalls=1\r\n"
                                                         "[SOUND]\r\nVolCockpit=60\r\nVolAC=40\r\n"})
         core.save_maddog_settings({("SOUND", "VolCockpit"): "85", ("SYSTEM", "PNFCalls"): "0"}, self.community)
-        raw = open(os.path.join(pkg, "Data", "maddogx.ini"), "rb").read()
+        raw = rb(os.path.join(pkg, "Data", "maddogx.ini"))
         self.assertEqual(raw, b"[SYSTEM]\r\n; comment\r\nPNFCalls=0\r\n[SOUND]\r\nVolCockpit=85\r\nVolAC=40\r\n")
         self.assertEqual(core.layout_problems(pkg), [])
         backup = os.path.join(core.DATA_HOME, "backups", "maddogx.ini.original")
-        self.assertIn(b"VolCockpit=60", open(backup, "rb").read())
+        self.assertIn(b"VolCockpit=60", rb(backup))
         vals = core.read_ini_values(os.path.join(pkg, "Data", "maddogx.ini"))
         self.assertEqual(vals[("SOUND", "VolCockpit")], "85")
         with self.assertRaises(core.InstallError):
             core.save_maddog_settings({("SOUND", "Nope"): "1"}, self.community)
+
+
+class V3Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.community = os.path.join(self.d, "Packages", "Community")
+        os.makedirs(self.community)
+        self._saved = (core.DATA_HOME, core._community_cache)
+        core.DATA_HOME = os.path.join(self.d, "data")
+        core._community_cache = self.community
+
+    def tearDown(self):
+        core.DATA_HOME, core._community_cache = self._saved
+        self.tmp.cleanup()
+
+    def test_default_aircraft_from_streamed_packages(self):
+        from msfsmodmanager import aircraft
+        streamed = os.path.join(self.d, "Packages", "StreamedPackages")
+        for n in ("fs24-asobo-aircraft-c152", "fs20-asobo-aircraft-c152", "fs24-asobo-aircraft-c152-livery-x",
+                  "fs24-microsoft-aircraft-dc3", "fs20-asobo-aircraft-l39-reno-common",
+                  "fs24-someone-aircraft-new-thing", "fs24-asobo-scenery-x"):
+            os.makedirs(os.path.join(streamed, n))
+        got = {a.name: a for a in aircraft.default_aircraft(self.community)}
+        self.assertEqual(sorted(got), ["Cessna 152", "Douglas DC-3", "New Thing"])
+        self.assertEqual(got["Douglas DC-3"].maker, "Microsoft")
+
+    def test_installed_aircraft_counts_liveries(self):
+        from msfsmodmanager import aircraft
+        pkg = make_pkg(self.community, "my-plane", extra_files={
+            "SimObjects/Airplanes/MyPlane/aircraft.cfg": "[GENERAL]\n",
+            "SimObjects/Airplanes/MyPlane/liveries/me/N1/livery.cfg": '[GENERAL]\nname="N1"\n[FLTSIM.0]\natc_id="N1"\n'})
+        got = aircraft.installed_aircraft(community=self.community)
+        self.assertEqual([(a.package.name, a.folders) for a in got], [("my-plane", ["MyPlane"])])
+
+    def test_installer_staging_and_commands(self):
+        from msfsmodmanager import installers
+        prefix = os.path.join(self.d, "compatdata", "2537590", "pfx")
+        os.makedirs(os.path.join(prefix, "drive_c"))
+        z = os.path.join(self.d, "Navigraph Setup.zip")
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr("setup/Install.exe", "MZ")
+            zf.writestr("setup/extra/helper.msi", "x")
+        found = installers.stage(z, prefix)
+        self.assertEqual([os.path.basename(f) for f in found], ["Install.exe", "helper.msi"])
+        self.assertTrue(found[0].startswith(os.path.join(prefix, installers.STAGING_REL)))
+        cmd = installers.command(found[1], prefix, ("proton", "/p/proton"))
+        self.assertIn("msiexec", cmd)
+        self.assertIn(f"STEAM_COMPAT_DATA_PATH={os.path.dirname(prefix)}", cmd)
+        self.assertEqual(core.windows_path(found[0], prefix),
+                         "C:\\" + os.path.relpath(found[0], os.path.join(prefix, "drive_c")).replace("/", "\\"))
+        installers.cleanup(prefix)
+        self.assertFalse(os.path.exists(os.path.join(prefix, installers.STAGING_REL)))
+        with self.assertRaises(core.InstallError):
+            installers.stage(os.path.join(self.d, "notes.txt"), prefix)
+
+    def test_compat_tool_lookup(self):
+        from msfsmodmanager import installers
+        steam = os.path.join(self.d, "steam")
+        os.makedirs(os.path.join(steam, "config"))
+        with open(os.path.join(steam, "config", "config.vdf"), "w") as fh:
+            fh.write('"CompatToolMapping"\n{\n "0"\n {\n  "name" "proton_experimental"\n }\n'
+                     ' "2537590"\n {\n  "name" "GE-Proton10-32"\n }\n}')
+        self.assertEqual(installers.compat_tool_name(steam), "GE-Proton10-32")
+
+
+@unittest.skipUnless(__import__("importlib").util.find_spec("gi"), "needs PyGObject")
+class PictureTests(unittest.TestCase):
+    def setUp(self):
+        from msfsmodmanager import pictures
+        self.pictures = pictures
+        from gi.repository import GdkPixbuf
+        self.GdkPixbuf = GdkPixbuf
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.community = os.path.join(self.d, "Packages", "Community")
+        os.makedirs(self.community)
+        self._saved = (core.DATA_HOME, core._community_cache)
+        core.DATA_HOME = os.path.join(self.d, "data")
+        core._community_cache = self.community
+
+    def tearDown(self):
+        core.DATA_HOME, core._community_cache = self._saved
+        self.tmp.cleanup()
+
+    def png(self, path, w, h, rgb=(200, 30, 30)):
+        pb = self.GdkPixbuf.Pixbuf.new(self.GdkPixbuf.Colorspace.RGB, False, 8, w, h)
+        pb.fill((rgb[0] << 24) | (rgb[1] << 16) | (rgb[2] << 8) | 0xFF)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        pb.savev(path, "png", [], [])
+        return path
+
+    def livery(self):
+        liv = "SimObjects/Airplanes/MyPlane/liveries/me/N1"
+        pkg = make_pkg(self.community, "my-livery", extra_files={
+            f"{liv}/livery.cfg": '[GENERAL]\nname="N1"\n[FLTSIM.0]\natc_id="N1"\n'})
+        self.png(os.path.join(pkg, liv, "thumbnail", "thumbnail.png"), 600, 300)
+        core.write_layout(pkg)
+        return pkg, next(lv for lv in core.scan(self.community) if lv.package == "my-livery")
+
+    def test_apply_own_image_then_restore(self):
+        pkg, lv = self.livery()
+        before = rb(lv.thumbnail)
+        own = self.pictures.add_own_image(lv, self.png(os.path.join(self.d, "mine.png"), 1600, 1600, (10, 200, 10)))
+        self.assertIn((own, "Your image"), self.pictures.choices(lv))
+        self.assertIn("cropped", self.pictures.crop_note(own))
+        self.pictures.apply(lv, own)
+        tdir = os.path.join(lv.path, "thumbnail")
+        sizes = {f: self.GdkPixbuf.Pixbuf.get_file_info(os.path.join(tdir, f))[1:] for f in os.listdir(tdir)}
+        self.assertEqual(sizes, {"thumbnail.png": (720, 344), "thumbnail_button.png": (830, 260),
+                                 "thumbnail_side.png": (930, 340)})
+        self.assertEqual(core.layout_problems(pkg), [])
+        self.assertTrue(self.pictures.has_custom(lv))
+        self.pictures.restore(lv)
+        self.assertEqual(sorted(os.listdir(tdir)), ["thumbnail.png"])
+        self.assertEqual(rb(lv.thumbnail), before)
+        self.assertEqual(core.layout_problems(pkg), [])
+        self.assertFalse(self.pictures.has_custom(lv))
+
+    def test_download_images_kept_as_choices(self):
+        pkg, lv = self.livery()
+        root = os.path.join(self.d, "download")
+        self.png(os.path.join(root, "screenshots", "shot1.png"), 1920, 1080)
+        self.png(os.path.join(root, "tiny.png"), 32, 32)
+        self.pictures.keep_download_images(root, [], [pkg])
+        labels = [l for _, l in self.pictures.choices(lv)]
+        self.assertEqual(labels.count("From the download"), 1)
+
+    def test_builtin_livery_is_refused(self):
+        _, lv = self.livery()
+        lv.builtin = True
+        with self.assertRaises(core.InstallError):
+            self.pictures.apply(lv, lv.thumbnail)
 
 
 if __name__ == "__main__":

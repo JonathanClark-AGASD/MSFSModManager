@@ -11,7 +11,12 @@ gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import __version__, core  # noqa: E402
+from . import __version__, aircraft, core, installers  # noqa: E402
+
+try:
+    from . import pictures  # needs GdkPixbuf, which the app has anyway
+except Exception:  # pragma: no cover
+    pictures = None
 
 APP_ID = "io.github.JonathanClark_AGASD.MSFSModManager"
 PROJECT_URL = "https://github.com/JonathanClark-AGASD/MSFSModManager"
@@ -30,6 +35,10 @@ CSS = b"""
 .drop-hint { border: 2px dashed alpha(@accent_color, 0.6); border-radius: 18px;
              background: alpha(@accent_bg_color, 0.08); }
 .log-view { font-family: monospace; font-size: 0.9em; }
+.choice { padding: 6px; border-radius: 10px; }
+.choice picture { border-radius: 6px; }
+.preview-frame { border-radius: 10px; }
+.card-buttons button { margin-left: 6px; }
 """
 
 
@@ -74,6 +83,11 @@ class Thumbs:
             if tex:
                 p.set_paintable(tex)
         return False
+
+
+    def forget(self, path):
+        for key in [k for k in self.cache if k[0] == path]:
+            del self.cache[key]
 
 
 THUMBS = Thumbs()
@@ -255,6 +269,7 @@ class Window(Adw.ApplicationWindow):
         menu = Gio.Menu()
         menu.append("Refresh", "win.refresh")
         menu.append("Preferences", "win.preferences")
+        menu.append("Run Windows Installer…", "win.run-installer")
         menu.append("Open Community Folder", "win.open-community")
         menu.append("About MSFS 24 Mod Manager", "win.about")
         hb.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu"))
@@ -271,8 +286,9 @@ class Window(Adw.ApplicationWindow):
         self.banner.connect("button-clicked", self.on_banner)
         view.add_top_bar(self.banner)
 
-        self.stack.add_titled_with_icon(self._build_maddog_page(), "maddog", "Maddog X", "mlm-airplane-symbolic")
+        self.stack.add_titled_with_icon(self._build_maddog_page(), "maddog", "Maddog X", "mlm-starred-symbolic")
         self.stack.add_titled_with_icon(self._build_all_page(), "all", "All Liveries", "mlm-list-symbolic")
+        self.stack.add_titled_with_icon(self._build_aircraft_page(), "aircraft", "Aircraft", "mlm-airplane-symbolic")
         self.stack.add_titled_with_icon(self._build_addons_page(), "addons", "Add-ons", "mlm-addon-symbolic")
         # first-run screen when the Community folder can't be found
         self.outer = Gtk.Stack()
@@ -294,7 +310,8 @@ class Window(Adw.ApplicationWindow):
         for name, cb in (("refresh", lambda *_: self.refresh()),
                          ("open-community", self.on_open_community),
                          ("about", self.on_about),
-                         ("preferences", lambda *_: self.show_preferences())):
+                         ("preferences", lambda *_: self.show_preferences()),
+                         ("run-installer", lambda *_: self.run_installer())):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", cb)
             self.add_action(act)
@@ -388,6 +405,7 @@ class Window(Adw.ApplicationWindow):
         self.packages = core.scan_packages()
         self._fill_maddog()
         self._fill_all()
+        self._fill_aircraft()
         self._fill_addons()
         self._update_banner()
 
@@ -442,12 +460,20 @@ class Window(Adw.ApplicationWindow):
         # a Picture's natural width is its image's; clamp it so cards sit in a grid
         over.set_child(Adw.Clamp(child=pic, maximum_size=THUMB_W, tightening_threshold=THUMB_W))
         if not lv.builtin:
-            btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery",
-                             halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=8, margin_end=8)
+            box = Gtk.Box(halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=8, margin_end=8)
+            box.add_css_class("card-buttons")
+            if pictures:
+                pbtn = Gtk.Button(icon_name="mlm-insert-image-symbolic", tooltip_text="Change picture")
+                pbtn.add_css_class("circular")
+                pbtn.add_css_class("osd")
+                pbtn.connect("clicked", lambda *_: self.change_picture(lv))
+                box.append(pbtn)
+            btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery")
             btn.add_css_class("circular")
             btn.add_css_class("osd")
             btn.connect("clicked", lambda *_: self.confirm_remove(lv))
-            over.add_overlay(btn)
+            box.append(btn)
+            over.add_overlay(box)
         card.append(over)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         text.add_css_class("card-text")
@@ -504,11 +530,140 @@ class Window(Adw.ApplicationWindow):
         if lv.builtin:
             row.add_suffix(pill("Included", "builtin"))
         else:
+            if pictures:
+                pbtn = Gtk.Button(icon_name="mlm-insert-image-symbolic", tooltip_text="Change picture",
+                                  valign=Gtk.Align.CENTER)
+                pbtn.add_css_class("flat")
+                pbtn.connect("clicked", lambda *_: self.change_picture(lv))
+                row.add_suffix(pbtn)
             btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery", valign=Gtk.Align.CENTER)
             btn.add_css_class("flat")
             btn.connect("clicked", lambda *_: self.confirm_remove(lv))
             row.add_suffix(btn)
         return row
+
+    # ---------------- aircraft page
+
+    def _build_aircraft_page(self):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        bar = Gtk.Box(spacing=12, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
+        inst = Gtk.Button(label="Install Aircraft…", tooltip_text="Install an aircraft from a .zip, .rar or .7z download")
+        inst.connect("clicked", self.on_add)
+        bar.append(inst)
+        run = Gtk.Button(label="Run Windows Installer…",
+                         tooltip_text="Run an add-on's .exe or .msi installer inside MSFS's own Proton prefix")
+        run.connect("clicked", lambda *_: self.run_installer())
+        bar.append(run)
+        self.aircraft_status = Gtk.Label(hexpand=True, xalign=1)
+        self.aircraft_status.add_css_class("dim-label")
+        bar.append(self.aircraft_status)
+        page.append(bar)
+        self.aircraft_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
+                                    margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
+        page.append(Gtk.ScrolledWindow(child=Adw.Clamp(child=self.aircraft_box, maximum_size=1000), vexpand=True))
+        return page
+
+    def _fill_aircraft(self):
+        while (child := self.aircraft_box.get_first_child()) is not None:
+            self.aircraft_box.remove(child)
+        mine = aircraft.installed_aircraft(self.packages, self.liveries)
+        stock = aircraft.default_aircraft() if core.community_path() else []
+        self.aircraft_status.set_label(f"{len(mine)} add-on · {len(stock)} stock")
+        grp = Adw.PreferencesGroup(title="Your Add-on Aircraft",
+                                   description="Aircraft installed in your Community folder.")
+        if not mine:
+            grp.add(Adw.ActionRow(title="No add-on aircraft yet",
+                                  subtitle="Use Install Aircraft… for a download, or Run Windows Installer… "
+                                           "for aircraft that come as an installer"))
+        for a in mine:
+            jump = None
+            if a.liveries:
+                jump = Gtk.Button(label=plural(a.liveries), valign=Gtk.Align.CENTER,
+                                  tooltip_text="Show this aircraft's liveries")
+                jump.add_css_class("flat")
+                jump.connect("clicked", lambda *_, a=a: self.show_liveries_for(a))
+            grp.add(self._addon_row(a.package, extra=jump, show_liveries=False))
+        self.aircraft_box.append(grp)
+        sgrp = Adw.PreferencesGroup(
+            title=f"Stock Aircraft on This PC ({len(stock)})",
+            description="MSFS 2024 streams its built-in aircraft. These are the ones it has downloaded so far. "
+                        "They're managed by the sim and can't be changed here.")
+        for s in stock:
+            row = Adw.ActionRow(title=GLib.markup_escape_text(s.name),
+                                subtitle=GLib.markup_escape_text(f"{s.maker} · made for MSFS {s.sim}"))
+            icon = Gtk.Image(icon_name="mlm-airplane-symbolic", pixel_size=20)
+            icon.add_css_class("dim-label")
+            row.add_prefix(icon)
+            row.add_suffix(pill("Default", "builtin"))
+            sgrp.add(row)
+        if not stock:
+            sgrp.add(Adw.ActionRow(title="None found yet", subtitle="Fly a stock aircraft once and it appears here"))
+        self.aircraft_box.append(sgrp)
+
+    def show_liveries_for(self, a):
+        folders = {f.upper() for f in a.folders}
+        name = next((lv.aircraft for lv in self.liveries if lv.aircraft.upper() in folders), None)
+        self.stack.set_visible_child_name("all")
+        tg = self.aircraft_bar.get_first_child()
+        if name and tg is not None:
+            tg.set_active_name(name)
+
+    # ---------------- Windows installers
+
+    def run_installer(self):
+        if core.sim_running():
+            self.toast("Close MSFS first: installers change the sim's files")
+            return
+        dlg = Gtk.FileDialog(title="Choose a Windows installer", modal=True)
+        f = Gtk.FileFilter(name="Windows installers (.exe, .msi, or a .zip containing one)")
+        for pat in ("*.exe", "*.msi", "*.zip", "*.EXE", "*.MSI", "*.ZIP"):
+            f.add_pattern(pat)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(f)
+        dlg.set_filters(filters)
+        dlg.set_default_filter(f)
+        dl = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+        if dl:
+            dlg.set_initial_folder(Gio.File.new_for_path(dl))
+
+        def done(d, res):
+            try:
+                path = d.open_finish(res).get_path()
+            except GLib.Error:
+                return
+            if path:
+                self._confirm_installer(path)
+        dlg.open(self, None, done)
+
+    def _confirm_installer(self, path):
+        how = installers.runner()
+        if not how[0]:
+            dlg = Adw.AlertDialog(heading="Can't run installers yet", body=how[1])
+            dlg.add_response("ok", "OK")
+            dlg.present(self)
+            return
+        label = {"protontricks": "protontricks", "protontricks-flatpak": "protontricks (Flatpak)",
+                 "proton": "the sim's Proton build"}[how[0]]
+        name = os.path.basename(path)
+        body = (f"{name} will run inside Microsoft Flight Simulator 2024's own Windows setup (its Proton "
+                f"prefix), using {label}. Its install lands where the sim expects it, as on Windows.\n\n"
+                "Only run installers you trust. A program run there can change anything in the sim's "
+                "Windows setup, including other add-ons.")
+        dlg = Adw.AlertDialog(heading=f"Run {name}?", body=body)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("run", "Run Installer")
+        dlg.set_response_appearance("run", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+        dlg.connect("response", lambda _d, r: r == "run" and InstallerDialog(self, path, how).present(self))
+        dlg.present(self)
+
+    # ---------------- livery pictures
+
+    def change_picture(self, lv):
+        if pictures is None:
+            return
+        PictureDialog(self, lv).present(self)
 
     # ---------------- add-ons page
 
@@ -586,10 +741,10 @@ class Window(Adw.ApplicationWindow):
             self._addon_groups.append(grp)
         self._apply_addon_filter()
 
-    def _addon_row(self, p):
+    def _addon_row(self, p, extra=None, show_liveries=True):
         version = p.version if len(p.version) <= 14 else p.version[:12] + "…"
         bits = [b for b in (p.creator[:40], f"v{version}" if version else "", core.human_size(p.size)) if b]
-        if p.liveries:
+        if p.liveries and show_liveries:
             bits.append(plural(p.liveries))
         row = Adw.ActionRow(title=GLib.markup_escape_text(p.title),
                             subtitle=GLib.markup_escape_text(" · ".join(bits) + f"  —  {p.name}"),
@@ -609,6 +764,8 @@ class Window(Adw.ApplicationWindow):
             row.add_prefix(icon)
         if not p.enabled:
             row.add_suffix(pill("Disabled", "builtin"))
+        if extra is not None:
+            row.add_suffix(extra)
         sw = Gtk.Switch(active=p.enabled, valign=Gtk.Align.CENTER,
                         tooltip_text="Loaded by MSFS" if p.enabled else "Not loaded by MSFS")
         sw.connect("state-set", lambda _s, state, p=p: self.on_toggle_addon(p, state))
@@ -1026,6 +1183,263 @@ class InstallDialogConvert(InstallDialog):
         GLib.idle_add(self._finished)
 
 
+class InstallerDialog(InstallDialog):
+    """Runs a Windows installer in the MSFS prefix and shows what it prints."""
+
+    def __init__(self, win, source, how):
+        self.source, self.how = source, how
+        self.prefix = core.find_prefix()
+        super().__init__(win, [])
+        self.set_title("Windows Installer")
+
+    def _run(self):
+        name = os.path.basename(self.source)
+        if not self.prefix:
+            self.log("✘ The MSFS 2024 Proton prefix wasn't found. Start the sim once from Steam first.")
+            self.failed.append(name)
+            GLib.idle_add(self._finished)
+            return
+        self.log(f"── {name}")
+        try:
+            self.progress(None)
+            found = installers.stage(self.source, self.prefix)
+        except (core.InstallError, OSError) as e:
+            self.log(f"✘ {e}")
+            self.failed.append(name)
+            GLib.idle_add(self._finished)
+            return
+        if len(found) == 1:
+            threading.Thread(target=self._run_exe, args=(found[0],), daemon=True).start()
+        else:
+            GLib.idle_add(self._choose, found)
+
+    def _choose(self, found):
+        names = [os.path.relpath(p, os.path.dirname(found[0])) for p in found]
+        dlg = Adw.AlertDialog(heading="Which installer?",
+                              body="This file contains more than one installer. Choose the one to run.")
+        drop = Gtk.DropDown.new_from_strings(names)
+        dlg.set_extra_child(drop)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("run", "Run")
+        dlg.set_response_appearance("run", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_close_response("cancel")
+
+        def on_resp(_d, resp):
+            if resp == "run":
+                exe = found[drop.get_selected()]
+                threading.Thread(target=self._run_exe, args=(exe,), daemon=True).start()
+            else:
+                installers.cleanup(self.prefix)
+                self.log("Cancelled.")
+                self._finished()
+        dlg.connect("response", on_resp)
+        dlg.present(self)
+        return False
+
+    def _run_exe(self, exe):
+        name = os.path.basename(exe)
+        where = core.windows_path(core.community_path(), self.prefix)
+        self.log(f"Starting {name}. Its own window opens in a moment: follow it there.")
+        if where:
+            self.log(f"If it asks where MSFS 2024's Community folder is:\n  {where}")
+        self.log("")
+        try:
+            proc = installers.start(exe, self.prefix, self.how)
+            for line in proc.stdout:
+                line = line.rstrip()
+                if line and not line.startswith(("wine: ", "fsync:", "esync:", "pressure-vessel")):
+                    self.log(line[:300])
+            rc = proc.wait()
+            if rc == 0:
+                self.log("✔ The installer finished.")
+                self.ok.append(name)
+            else:
+                self.log(f"• The installer closed with code {rc}. If you cancelled it, that's expected.")
+                self.failed.append(name)
+        except (core.InstallError, OSError) as e:
+            self.log(f"✘ {e}")
+            self.failed.append(name)
+        finally:
+            installers.cleanup(self.prefix)
+        GLib.idle_add(self._finished)
+
+    def _finished(self):
+        self._stop_pulse()
+        self.bar.set_fraction(1.0)
+        self.spinner.set_visible(False)
+        self.close_btn.set_sensitive(True)
+        self.set_can_close(True)
+        self.set_title("Installer finished" if self.ok else "Installer closed")
+        self.win.refresh()
+        if self.ok:
+            self.win.toast("Installer finished. Anything it added to Community is listed now.")
+        return False
+
+
+class PictureDialog(Adw.Dialog):
+    """Choose the picture a livery shows, in the app and in MSFS's livery picker."""
+    PREVIEW_W, PREVIEW_H = 720, 344
+    CHOICE_W, CHOICE_H = 200, 96
+
+    def __init__(self, win, lv):
+        super().__init__(title=f"Picture for {lv.name}", content_width=820, content_height=720)
+        self.win, self.lv, self.selected = win, lv, None
+        view = Adw.ToolbarView()
+        view.add_top_bar(Adw.HeaderBar())
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=6, margin_bottom=12,
+                      margin_start=18, margin_end=18)
+        cap = Gtk.Label(label="How it looks in the MSFS livery picker", xalign=0)
+        cap.add_css_class("heading")
+        box.append(cap)
+        self.preview = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True,
+                                   height_request=self.PREVIEW_H * 0.85)
+        self.preview.add_css_class("preview-frame")
+        self.preview.add_css_class("card")
+        box.append(Adw.Clamp(child=self.preview, maximum_size=self.PREVIEW_W))
+        self.note = Gtk.Label(xalign=0, wrap=True)
+        self.note.add_css_class("dim-label")
+        box.append(self.note)
+        lbl = Gtk.Label(label="Choices", xalign=0, margin_top=6)
+        lbl.add_css_class("heading")
+        box.append(lbl)
+        self.flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.SINGLE, homogeneous=True,
+                                max_children_per_line=4, min_children_per_line=2, column_spacing=8,
+                                row_spacing=8, valign=Gtk.Align.START)
+        self.flow.connect("child-activated", self._on_pick)
+        box.append(Gtk.ScrolledWindow(child=self.flow, vexpand=True, min_content_height=200))
+        view.set_content(box)
+
+        bottom = Gtk.Box(spacing=8, margin_top=8, margin_bottom=8, margin_start=12, margin_end=12)
+        own = Gtk.Button(label="Use Your Own Image…")
+        own.connect("clicked", self._on_own)
+        bottom.append(own)
+        self.restore_btn = Gtk.Button(label="Restore Original", visible=pictures.has_custom(lv))
+        self.restore_btn.connect("clicked", self._on_restore)
+        bottom.append(self.restore_btn)
+        bottom.append(Gtk.Box(hexpand=True))
+        self.apply_btn = Gtk.Button(label="Apply", sensitive=False)
+        self.apply_btn.add_css_class("suggested-action")
+        self.apply_btn.connect("clicked", self._on_apply)
+        bottom.append(self.apply_btn)
+        view.add_bottom_bar(bottom)
+        self.set_child(view)
+        self._load_choices()
+
+    def _load_choices(self, select=None):
+        def work():
+            items = pictures.choices(self.lv)
+            GLib.idle_add(self._show_choices, items, select)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_choices(self, items, select):
+        while (child := self.flow.get_first_child()) is not None:
+            self.flow.remove(child)
+        target = None
+        for path, label in items:
+            b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            b.add_css_class("choice")
+            pic = placeholder_picture(self.CHOICE_W, self.CHOICE_H)
+            THUMBS.get(path, self.CHOICE_W, self.CHOICE_H, pic)
+            b.append(Adw.Clamp(child=pic, maximum_size=self.CHOICE_W, tightening_threshold=self.CHOICE_W))
+            l = Gtk.Label(label=label, ellipsize=Pango.EllipsizeMode.END)
+            l.add_css_class("caption")
+            b.append(l)
+            child = Gtk.FlowBoxChild(child=b)
+            child.path = path
+            self.flow.append(child)
+            if (select and path == select) or (not select and target is None):
+                target = child
+        if target is not None:
+            self.flow.select_child(target)
+            self._on_pick(self.flow, target)
+        return False
+
+    def _on_pick(self, _flow, child):
+        self.selected = child.path
+        self.apply_btn.set_sensitive(label_is_change(child.path, self.lv))
+        note = pictures.crop_note(child.path)
+        self.note.set_label(note or "Fits the picker with little or no cropping.")
+
+        def work(path=child.path):
+            try:
+                pb = pictures.fill(path, self.PREVIEW_W, self.PREVIEW_H)
+            except Exception:
+                pb = None
+            GLib.idle_add(lambda: (self.preview.set_paintable(Gdk.Texture.new_for_pixbuf(pb)) if pb and
+                                   self.selected == path else None, False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_own(self, *_):
+        dlg = Gtk.FileDialog(title="Choose an image", modal=True)
+        f = Gtk.FileFilter(name="Images (PNG, JPG)")
+        for pat in ("*.png", "*.jpg", "*.jpeg", "*.PNG", "*.JPG", "*.JPEG"):
+            f.add_pattern(pat)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(f)
+        dlg.set_filters(filters)
+        dlg.set_default_filter(f)
+        pics_dir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+        if pics_dir:
+            dlg.set_initial_folder(Gio.File.new_for_path(pics_dir))
+
+        def done(d, res):
+            try:
+                path = d.open_finish(res).get_path()
+            except GLib.Error:
+                return
+            try:
+                copy = pictures.add_own_image(self.lv, path)
+            except core.InstallError as e:
+                self.win.toast(str(e))
+                return
+            self._load_choices(select=copy)
+        dlg.open(self.win, None, done)
+
+    def _busy(self, on):
+        self.apply_btn.set_sensitive(not on)
+        self.restore_btn.set_sensitive(not on)
+
+    def _after(self, msg):
+        THUMBS.forget(self.lv.thumbnail)
+        self.win.refresh()
+        self.win.toast(msg)
+        self.close()
+        return False
+
+    def _on_apply(self, *_):
+        if not self.selected:
+            return
+        if core.sim_running():
+            self.win.toast("Close MSFS first, so it doesn't keep the old picture")
+            return
+        self._busy(True)
+        path = self.selected
+
+        def work():
+            try:
+                pictures.apply(self.lv, path)
+                GLib.idle_add(self._after, "Picture changed. MSFS shows it next time it starts.")
+            except (core.InstallError, OSError, GLib.Error) as e:
+                GLib.idle_add(lambda: (self.win.toast(f"Couldn't change the picture: {e}"), self._busy(False), False)[2])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_restore(self, *_):
+        self._busy(True)
+
+        def work():
+            try:
+                pictures.restore(self.lv)
+                GLib.idle_add(self._after, "Original picture restored")
+            except (core.InstallError, OSError) as e:
+                GLib.idle_add(lambda: (self.win.toast(f"Couldn't restore: {e}"), self._busy(False), False)[2])
+        threading.Thread(target=work, daemon=True).start()
+
+
+def label_is_change(path, lv):
+    """Applying the picture that's already shown changes nothing."""
+    return bool(path) and path != lv.thumbnail
+
+
 # ------------------------------------------------------------------ application
 
 class App(Adw.Application):
@@ -1056,6 +1470,9 @@ class App(Adw.Application):
             win.show_preferences()
         if os.environ.get("MLM_MADDOG_SETTINGS"):  # screenshot testing
             win.show_maddog_settings()
+        if os.environ.get("MLM_PICTURE"):  # screenshot testing
+            lv = next(lv for lv in win.liveries if lv.registration == os.environ["MLM_PICTURE"])
+            win.change_picture(lv)
         if os.environ.get("MLM_REMOVE_DIALOG"):  # screenshot testing
             p = next(p for p in win.packages if p.name == os.environ["MLM_REMOVE_DIALOG"])
             win.confirm_remove_addon(p)

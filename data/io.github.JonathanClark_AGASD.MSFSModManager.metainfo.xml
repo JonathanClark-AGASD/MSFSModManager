@@ -16,6 +16,8 @@
       <li>Convert older Maddog X liveries to the 2024 format without losing quality</li>
       <li>Switch add-ons off and on, or save sets of them as profiles</li>
       <li>Adjust Maddog X cockpit sounds, lights and crew options</li>
+      <li>Run Windows add-on installers inside the sim's own Proton prefix</li>
+      <li>Pick the picture each livery shows, or use your own</li>
       <li>Downloads that contain Windows programs are refused</li>
     </ul>
     <p>
@@ -59,6 +61,16 @@
     <category>Simulation</category>
   </categories>
   <releases>
+    <release version="0.3.0" date="2026-12-13" type="stable">
+      <description>
+        <p>Early build. New in this version:</p>
+        <ul>
+          <li>Aircraft tab: your add-on aircraft with livery counts, and the stock aircraft MSFS has downloaded</li>
+          <li>Run Windows add-on installers (.exe, .msi) inside MSFS's own Proton prefix</li>
+          <li>Choose a livery's picture, in the app and in the MSFS livery picker, including your own image</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-13" type="stable">
       <description>
         <p>Early build. New in this version:</p>

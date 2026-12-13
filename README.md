@@ -1,6 +1,6 @@
 # MSFS 24 Mod Manager
 
-> **Early build (v0.2, before 1.0).** It works on the developer's own setup, but it hasn't
+> **Early build (v0.3, before 1.0).** It works on the developer's own setup, but it hasn't
 > been tested widely yet. Expect rough edges, keep copies of downloads you care about, and
 > please [report problems](../../issues). Things may change before 1.0.
 
@@ -13,6 +13,8 @@ checks it, fixes its file list if the author's is wrong and puts it in your Comm
 - **Maddog X** tab: a card grid of Fly the Maddog X liveries, filtered by MD-82, MD-83 or MD-88.
   This replaces the aircraft's own livery manager, which doesn't run under Proton.
 - **All Liveries** tab: every livery in Community, with a tab for each aircraft.
+- **Aircraft** tab: your add-on aircraft with their livery counts, plus the stock aircraft MSFS has
+  downloaded to your PC (MSFS streams its built-in aircraft, so only those appear).
 - **Add-ons** tab: every Community package by category (Aircraft, Liveries, Scenery,
   Utilities & Mods), with search, an on/off switch and a remove button.
 
@@ -90,13 +92,28 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
 - **Profiles:** in the Add-ons tab, **Profiles → Save Current Setup** remembers which add-ons
   are on. Switching to a profile turns add-ons on and off to match. Add-ons installed after
   the profile was saved are left alone.
+- **Livery pictures:** the picture button on a livery picks the image it shows, in the app and
+  in MSFS's livery picker. Choices are the current picture, screenshots that came with the download
+  (kept for installs from v0.3 on), and **Use Your Own Image…** for any PNG or JPG. The image is
+  cropped and scaled to the sizes MSFS uses, with a preview first. **Restore Original** puts the
+  author's picture back.
 - **Maddog X settings:** the gear button on the Maddog X tab adjusts cockpit sound volumes,
   cockpit lighting, crew callouts and a few other options in the aircraft's settings file. A
   copy of the original file is kept, and a Maddog X update may reset these.
 - **After changes:** restart MSFS so it picks them up. The app warns you when the sim is running.
 
-Add-ons that come as Windows installers (`.exe`) aren't handled. Install those the way
-their developer describes.
+## Windows installers
+
+Some add-ons only come as Windows installers (Navigraph, FSUIPC, PMDG, Orbx and others).
+**Run Windows Installer…** (Aircraft tab, or the menu) runs one inside MSFS 2024's own Proton
+prefix, the same Windows setup the sim runs in, so it installs where the sim expects. It uses
+`protontricks` when it's installed, otherwise the Proton build Steam uses for MSFS. Pick a `.exe`,
+a `.msi`, or a `.zip` that contains one; the app asks before running it.
+
+Only run installers you trust: a program run there can change anything in the sim's Windows
+setup. This is separate from installing downloads, which still refuses any that contain programs.
+The Flatpak needs permission to start programs outside its sandbox for this
+(`--talk-name=org.freedesktop.Flatpak`); it's granted in the manifest.
 
 ## Command line
 

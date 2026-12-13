@@ -167,6 +167,18 @@ def community_path(refresh=False):
     return _community_cache
 
 
+def windows_path(path, prefix=None):
+    """How a path inside the MSFS prefix looks to Windows programs (C:\\…), or ''."""
+    prefix = prefix or find_prefix()
+    if not prefix:
+        return ""
+    drive_c = os.path.realpath(os.path.join(prefix, "drive_c"))
+    real = os.path.realpath(path)
+    if real == drive_c or real.startswith(drive_c + os.sep):
+        return "C:\\" + os.path.relpath(real, drive_c).replace(os.sep, "\\")
+    return ""
+
+
 def maddog_base(community=None):
     return os.path.join(community or community_path(), MADDOG_PKG, "SimObjects", "Airplanes", MADDOG_AIRCRAFT)
 
@@ -945,6 +957,11 @@ def install(source, community=None, replace=False, log=print, progress=None):
                 installed.append(install_maddog_bare(f, community, replace, log))
             else:
                 installed.append(install_maddog_legacy(f, community, replace, log))
+        try:   # keep screenshots/posters that came with the download as picture choices
+            from . import pictures
+            pictures.keep_download_images(root, [f.path for f in found], installed)
+        except Exception:   # pictures are a nice-to-have; never fail an install over them
+            pass
         return installed
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -1346,20 +1363,37 @@ def write_ini_values(path, changes, backup_dir=None):
     os.replace(tmp, path)
 
 
-def update_layout_entry(pkg, rel):
-    """Refresh one file's size/date in a package's layout.json (MSFS checks them)."""
+def update_layout_files(pkg, rels):
+    """Bring these files' entries in a package's layout.json up to date (MSFS checks size and
+    date): changed files are refreshed, new files added, deleted files dropped."""
     lay_path = os.path.join(pkg, "layout.json")
     lay = read_json(lay_path)
     if not isinstance(lay, dict) or not isinstance(lay.get("content"), list):
+        write_layout(pkg)
         return
-    full = os.path.join(pkg, rel)
-    st = os.stat(full)
-    for e in lay["content"]:
-        if e.get("path") == rel:
-            e["size"] = st.st_size
-            e["date"] = int((st.st_mtime + 11644473600) * 10_000_000)
-    with open(lay_path, "w") as fh:
+    by_path = {e.get("path"): e for e in lay["content"]}
+    for rel in rels:
+        full = os.path.join(pkg, rel)
+        if not os.path.isfile(full):
+            if rel in by_path:
+                lay["content"].remove(by_path.pop(rel))
+            continue
+        st = os.stat(full)
+        e = by_path.get(rel)
+        if e is None:
+            e = {"path": rel}
+            lay["content"].append(e)
+            by_path[rel] = e
+        e["size"] = st.st_size
+        e["date"] = int((st.st_mtime + 11644473600) * 10_000_000)
+    tmp = lay_path + ".mlm-tmp"
+    with open(tmp, "w") as fh:
         json.dump(lay, fh, indent=2)
+    os.replace(tmp, lay_path)
+
+
+def update_layout_entry(pkg, rel):
+    update_layout_files(pkg, [rel])
 
 
 def save_maddog_settings(changes, community=None):

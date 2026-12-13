@@ -175,8 +175,7 @@ def maddog_installed(community=None):
     return os.path.isdir(maddog_base(community))
 
 
-def sim_running():
-    """True if MSFS 2024 is running (best effort; always False inside a sandbox)."""
+def _sim_in_proc():
     try:
         for pid in os.listdir("/proc"):
             if pid.isdigit():
@@ -188,6 +187,36 @@ def sim_running():
                     continue
     except OSError:
         pass
+    return False
+
+
+def _sim_in_steam_log(text):
+    """From Steam's gameprocess_log: is MSFS 2024 still running at the end of the log?"""
+    state = False
+    for line in text.splitlines():
+        if STEAM_APPID not in line:
+            continue
+        if "Remove " + STEAM_APPID + " from running list" in line:
+            state = False
+        elif "adding PID" in line or ("Add " + STEAM_APPID) in line:
+            state = True
+    return state
+
+
+def sim_running():
+    """True if MSFS 2024 is running. Looks at processes first; inside the Flatpak sandbox (where other
+    processes are hidden) it reads Steam's own game-process log instead."""
+    if _sim_in_proc():
+        return True
+    for root in steam_roots():
+        log = os.path.join(root, "logs", "gameprocess_log.txt")
+        try:
+            with open(log, "rb") as fh:
+                fh.seek(max(0, os.path.getsize(log) - 256 * 1024))
+                if _sim_in_steam_log(fh.read().decode("utf-8", "replace")):
+                    return True
+        except OSError:
+            continue
     return False
 
 
@@ -564,10 +593,63 @@ def detect(root):
 
 # ---------------------------------------------------------------- install
 
-def _copy_tree(src, dst):
+def tree_size(path):
+    total = 0
+    for d, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(d, f))
+            except OSError:
+                pass
+    return total
+
+
+def _drop_junk(root):
+    for d, _, files in os.walk(root):
+        for f in files:
+            if f.lower() in ALLOWED_JUNK:
+                os.remove(os.path.join(d, f))
+
+
+def check_space(where, needed, what="this"):
+    """Refuse early when the drive doesn't have room (keeps 500 MB spare)."""
+    try:
+        free = shutil.disk_usage(where).free
+    except OSError:
+        return
+    if needed + 500 * 1024 ** 2 > free:
+        raise InstallError(f"not enough free space for {what}: needs {human_size(needed)}, "
+                           f"{human_size(free)} free on that drive")
+
+
+def _same_fs(a, b):
+    try:
+        return os.stat(a).st_dev == os.stat(b).st_dev
+    except OSError:
+        return False
+
+
+def _copy_tree(src, dst, progress=None, movable=False):
+    """Put src's files at dst. Extracted downloads on the same drive are moved (instant);
+    anything else is copied with progress."""
+    if movable and _same_fs(src, os.path.dirname(dst)):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        os.rename(src, dst)
+        _drop_junk(dst)
+        return
+    total = tree_size(src) or 1
+    check_space(os.path.dirname(dst), total, os.path.basename(src))
+    done = [0]
+
     def ignore(_d, names):
         return [n for n in names if n.lower() in ALLOWED_JUNK]
-    shutil.copytree(src, dst, ignore=ignore)
+
+    def copy(a, b):
+        shutil.copy2(a, b)
+        done[0] += os.path.getsize(b)
+        if progress:
+            progress(done[0] / total)
+    shutil.copytree(src, dst, ignore=ignore, copy_function=copy)
 
 
 def _same_livery_elsewhere(staged, community, name):
@@ -582,33 +664,77 @@ def _same_livery_elsewhere(staged, community, name):
     return sorted(hits)
 
 
+def package_version(pkg):
+    m = read_json(os.path.join(pkg, "manifest.json"))
+    return str(m.get("package_version") or "").strip() if isinstance(m, dict) else ""
+
+
+def _vkey(v):
+    return [int(x) if x.isdigit() else x for x in re.split(r"[.\-+_ ]", v) if x != ""]
+
+
+def compare_versions(old, new):
+    """'newer', 'older', 'same' or '' (unknown)."""
+    if not old or not new:
+        return ""
+    if old == new:
+        return "same"
+    try:
+        a, b = _vkey(old), _vkey(new)
+        return "newer" if b > a else "older" if b < a else "same"
+    except TypeError:
+        return ""
+
+
+class AlreadyInstalled(InstallError):
+    """Raised when a download is already installed; carries what an update would change."""
+
+    def __init__(self, names, old="", new=""):
+        self.names, self.old, self.new = names, old, new
+        self.change = compare_versions(old, new)
+        msg = "already installed as " + ", ".join(names)
+        if self.change == "newer":
+            msg += f" (update v{old} → v{new})"
+        elif self.change == "older":
+            msg += f" (installed v{old} is newer than this v{new})"
+        elif self.change == "same":
+            msg += f" (same version, v{new})"
+        super().__init__(msg)
+
+
 def _place(staged, community, name, replace, log):
     dupes = _same_livery_elsewhere(staged, community, name)
-    if dupes:
-        if not replace:
-            shutil.rmtree(staged, ignore_errors=True)
-            raise InstallError("already installed as " + ", ".join(dupes))
-        for d in dupes:
-            log(f"Replacing existing {d}")
-            trash(os.path.join(community, d))
     final = os.path.join(community, name)
-    if os.path.exists(final):
-        if not replace:
-            shutil.rmtree(staged, ignore_errors=True)
-            raise InstallError(f"already installed as {name}")
-        log(f"Replacing existing {name}")
-        trash(final)
-    shutil.move(staged, final)
+    disabled = os.path.join(disabled_path(community), name)
+    existing = final if os.path.exists(final) else disabled if os.path.exists(disabled) else ""
+    if not replace and (dupes or existing):
+        old = package_version(existing) if existing else ""
+        new = package_version(staged)
+        shutil.rmtree(staged, ignore_errors=True)
+        raise AlreadyInstalled(sorted(set(dupes + ([name] if existing else []))), old, new)
+    for d in dupes:
+        log(f"Replacing existing {d}")
+        trash(os.path.join(community, d))
+    if existing:
+        old, new = package_version(existing), package_version(staged)
+        if compare_versions(old, new) == "newer":
+            log(f"Updating {name}: v{old} → v{new}")
+        else:
+            log(f"Replacing existing {name}")
+        trash(existing)
+        if existing == disabled:
+            final = disabled   # keep it switched off, as it was
+    os.rename(staged, final)
     return final
 
 
-def install_native(found, community, replace, log):
+def install_native(found, community, replace, log, progress=None):
     name = os.path.basename(found.path.rstrip("/"))
     if name.endswith(".__x"):
         name = name[:-4]
     staged = os.path.join(community, f".mlm-staging-{name}")
     shutil.rmtree(staged, ignore_errors=True)
-    _copy_tree(found.path, staged)
+    _copy_tree(found.path, staged, progress, movable=found.extra.get("movable", False))
     probs = layout_problems(staged)
     if probs:
         log(f"Fixing file list ({len(probs)} problem{'s' if len(probs) != 1 else ''} in the author's layout.json)")
@@ -760,20 +886,47 @@ def install_maddog_bare(found, community, replace, log):
     return _place(staged, community, pkg_name, replace, log)
 
 
-def install(source, community=None, replace=False, log=print):
-    """Install every livery found in a download (archive or folder). Returns installed package paths."""
+def _work_dir(community):
+    """Scratch folder on the same drive as Community, so finished files can be moved, not copied."""
+    for parent in (os.path.join(os.path.dirname(community.rstrip("/")), ".mlm-work"), CACHE_HOME):
+        try:
+            os.makedirs(parent, exist_ok=True)
+            return tempfile.mkdtemp(prefix="work-", dir=parent)
+        except OSError:
+            continue
+    raise InstallError("couldn't create a work folder")
+
+
+def _archive_size(archive):
+    """Unpacked size of a zip (exact); for others, a cautious guess."""
+    try:
+        if zipfile.is_zipfile(archive):
+            with zipfile.ZipFile(archive) as zf:
+                return sum(i.file_size for i in zf.infolist())
+    except (OSError, zipfile.BadZipFile):
+        pass
+    return int(os.path.getsize(archive) * 1.3)
+
+
+def install(source, community=None, replace=False, log=print, progress=None):
+    """Install every livery/package found in a download (archive or folder). Returns installed paths.
+    progress(fraction) is called while files are copied; progress(None) means 'working'."""
     community = community or community_path()
     if not os.path.isdir(community):
         raise InstallError(f"Community folder not found: {community}")
-    os.makedirs(CACHE_HOME, exist_ok=True)
-    work = tempfile.mkdtemp(prefix="work-", dir=CACHE_HOME)
+    progress = progress or (lambda f: None)
+    work = _work_dir(community)
     try:
+        movable = False
         if os.path.isdir(source):
             root = source
         elif source.lower().endswith(ARCHIVE_EXT):
             log(f"Opening {os.path.basename(source)}")
+            progress(None)
+            check_space(work, _archive_size(source), os.path.basename(source))
             root = os.path.join(work, "src")
             extract(source, root, log)
+            movable = True
         else:
             raise InstallError("drop a .zip, .rar or .7z download, or a livery folder")
         check_safe(root)
@@ -784,9 +937,10 @@ def install(source, community=None, replace=False, log=print):
         installed = []
         for f in found:
             f.extra.setdefault("root", root)
+            f.extra["movable"] = movable
             if f.kind == "native":
                 log(f"Installing {f.label}")
-                installed.append(install_native(f, community, replace, log))
+                installed.append(install_native(f, community, replace, log, progress))
             elif f.kind == "maddog-bare":
                 installed.append(install_maddog_bare(f, community, replace, log))
             else:
@@ -827,19 +981,108 @@ def trash(path):
     raise InstallError(f"couldn't move {os.path.basename(path)} to the trash, so nothing was removed")
 
 
+@dataclass
+class Removal:
+    """A removal that can still be undone. Files wait in a hidden holding folder next to Community
+    (same drive, so it's instant) until finish() sends them to the trash or deletes them."""
+    label: str
+    items: list = field(default_factory=list)   # (held path, original path)
+    relayout: str = ""                          # package whose layout.json must follow the change
+    done: bool = False
+
+    def undo(self):
+        if self.done:
+            raise InstallError("this removal is already final")
+        for held, orig in self.items:
+            if os.path.exists(orig):
+                raise InstallError(f"something new is already at {os.path.basename(orig)}")
+        for held, orig in self.items:
+            os.makedirs(os.path.dirname(orig), exist_ok=True)
+            os.rename(held, orig)
+        if self.relayout and os.path.isdir(self.relayout):
+            write_layout(self.relayout)
+        self._cleanup()
+        self.done = True
+
+    def finish(self, permanent=False):
+        """Make it final: to the desktop trash (restorable there), or deleted for good."""
+        if self.done:
+            return
+        for held, orig in self.items:
+            if not os.path.exists(held):
+                continue
+            if permanent:
+                shutil.rmtree(held, ignore_errors=True)
+            elif not os.path.exists(orig) and not (self.relayout and os.path.exists(self.relayout)
+                                                   and orig.startswith(self.relayout + os.sep)):
+                # put it back for an instant so the trash records where it really came from
+                os.rename(held, orig)
+                try:
+                    trash(orig)
+                except InstallError:
+                    os.rename(orig, held)
+                    raise
+            else:
+                trash(held)
+        self._cleanup()
+        self.done = True
+
+    def _cleanup(self):
+        for held, _ in self.items:
+            try:
+                os.rmdir(os.path.dirname(held))
+            except OSError:
+                pass
+
+
+def held_dir(community=None):
+    community = community or community_path()
+    return os.path.join(os.path.dirname(community.rstrip("/")), ".mlm-removed")
+
+
+def _hold(paths, community, label, relayout=""):
+    r = Removal(label=label, relayout=relayout)
+    base = held_dir(community)
+    for p in paths:
+        slot = tempfile.mkdtemp(prefix="r-", dir=_ensure(base))
+        held = os.path.join(slot, os.path.basename(p.rstrip("/")))
+        os.rename(p, held)
+        r.items.append((held, p))
+    if relayout and os.path.isdir(relayout):
+        write_layout(relayout)
+    return r
+
+
+def _ensure(d):
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def finish_leftover_removals(community=None):
+    """Send anything left in the holding folder (e.g. after a crash) to the trash."""
+    base = held_dir(community)
+    for slot in glob.glob(os.path.join(base, "r-*")):
+        for item in os.listdir(slot):
+            try:
+                trash(os.path.join(slot, item))
+            except InstallError:
+                pass
+        try:
+            os.rmdir(slot)
+        except OSError:
+            pass
+
+
 def remove(livery, community=None):
-    """Remove a livery (to the trash). Its whole package goes if the package holds nothing else."""
+    """Remove a livery (undoable; see Removal). Its whole package goes if it holds nothing else."""
     community = community or community_path()
     if livery.builtin:
         raise InstallError("this livery comes with the aircraft itself and can't be removed on its own")
     pkg = os.path.join(community, livery.package)
     others = [lv for lv in scan(community) if lv.package == livery.package and lv.path != livery.path]
     if not others:
-        trash(pkg)
-        return pkg
-    trash(livery.path)
-    write_layout(pkg)
-    return livery.path
+        return _hold([pkg], community, livery.name)
+    return _hold([livery.path], community, livery.name, relayout=pkg)
 
 
 def _report_leftovers(root, found, log):
@@ -966,9 +1209,164 @@ def set_enabled(pkg, enabled, community=None):
     return dest
 
 
-def remove_package(pkg):
-    trash(pkg.path)
-    return pkg.path
+def remove_package(pkg, community=None):
+    """Remove an add-on (undoable; see Removal)."""
+    return _hold([pkg.path], community or community_path(), pkg.title)
+
+
+# ---------------------------------------------------------------- profiles
+
+def profiles():
+    p = load_settings().get("profiles")
+    return p if isinstance(p, dict) else {}
+
+
+def save_profile(name, packages):
+    """Remember which add-ons are on and off right now under `name`."""
+    allp = profiles()
+    allp[name] = {"enabled": sorted(p.name for p in packages if p.enabled),
+                  "disabled": sorted(p.name for p in packages if not p.enabled)}
+    save_settings(profiles=allp)
+
+
+def delete_profile(name):
+    allp = profiles()
+    allp.pop(name, None)
+    save_settings(profiles=allp or None)
+
+
+def apply_profile(name, community=None):
+    """Switch add-ons on/off to match a profile. Add-ons the profile doesn't know (installed later)
+    are left as they are. Returns (number changed, names the profile lists that are gone)."""
+    community = community or community_path()
+    prof = profiles().get(name)
+    if not prof:
+        raise InstallError(f"no profile called {name}")
+    want = {n: True for n in prof.get("enabled", [])}
+    want.update({n: False for n in prof.get("disabled", [])})
+    current = {p.name: p for p in scan_packages(community)}
+    changed = 0
+    for n, on in want.items():
+        p = current.get(n)
+        if p and p.enabled != on:
+            set_enabled(p, on, community)
+            changed += 1
+    missing = sorted(n for n in want if n not in current)
+    return changed, missing
+
+
+# ---------------------------------------------------------------- Maddog X settings (maddogx.ini)
+
+# (section, key, label, kind, extra). kind: "vol" 0-100 slider, "pct" 0-100 slider, "bool", "choice"
+MADDOG_SETTINGS = [
+    ("Cockpit Sound", [
+        ("SOUND", "VolCockpit", "Cockpit ambience", "vol", None),
+        ("SOUND", "VolEngineCockpit", "Engines (inside)", "vol", None),
+        ("SOUND", "VolAC", "Air conditioning", "vol", None),
+        ("SOUND", "VolRadioRack", "Radio rack fans", "vol", None),
+        ("SOUND", "VolAPU", "APU", "vol", None),
+        ("SOUND", "VolHYD", "Hydraulics", "vol", None),
+        ("SOUND", "VolSwitches", "Switches", "vol", None),
+        ("SOUND", "VolWarnings", "Warnings", "vol", None),
+        ("SOUND", "VolAT", "Autothrottle", "vol", None),
+        ("SOUND", "VolStbyHor", "Standby horizon", "vol", None),
+    ]),
+    ("Crew and Cabin", [
+        ("SOUND", "VolCrew", "Crew voices", "vol", None),
+        ("SOUND", "VolPNF", "First officer voice", "vol", None),
+        ("SOUND", "VolCabin", "Cabin", "vol", None),
+        ("SOUND", "VolBGMusic", "Boarding music", "vol", None),
+        ("SYSTEM", "PNFCalls", "First officer callouts", "bool", None),
+        ("SYSTEM", "VAMessages", "Flight attendant announcements", "bool", None),
+        ("SYSTEM", "PAXChatter", "Passenger chatter", "bool", None),
+    ]),
+    ("Cockpit Lighting", [
+        ("SYSTEM", "FloodLights", "Flood lights", "pct", None),
+        ("SYSTEM", "PanelLights", "Panel lights", "pct", None),
+        ("SYSTEM", "AnnLights", "Annunciators", "pct", None),
+        ("SYSTEM", "CRTMaxLum", "CRT displays, max brightness", "pct", None),
+        ("SYSTEM", "LCDMaxLum", "LCD displays, max brightness", "pct", None),
+        ("SYSTEM", "LEDMaxLum", "LED displays, max brightness", "pct", None),
+    ]),
+    ("Ground and Units", [
+        ("SYSTEM", "autoExtPwr", "Connect external power automatically", "bool", None),
+        ("SYSTEM", "gsxSync", "Sync with GSX", "bool", None),
+        ("SYSTEM", "Units", "Weight units", "choice", ["Pounds (lbs)", "Kilograms (kg)"]),
+        ("SYSTEM", "AltArmAsFL", "Show armed altitude as flight level", "bool", None),
+        ("SYSTEM", "SyncBaro", "Sync captain and first officer altimeters", "bool", None),
+    ]),
+]
+
+
+def maddog_ini_path(community=None):
+    return os.path.join(community or community_path(), MADDOG_PKG, "Data", "maddogx.ini")
+
+
+def read_ini_values(path):
+    """{(SECTION, key): value} from an ini, keeping the original text untouched."""
+    vals, section = {}, ""
+    for line in read_text(path).splitlines():
+        t = line.strip()
+        if t.startswith("[") and t.endswith("]"):
+            section = t[1:-1].upper()
+        elif "=" in t and not t.startswith(";"):
+            k, v = t.split("=", 1)
+            vals[(section, k.strip())] = v.strip()
+    return vals
+
+
+def write_ini_values(path, changes, backup_dir=None):
+    """Change only the given (SECTION, key) values; keeps comments, order and CRLF line endings.
+    The first time, a copy of the original is kept in backup_dir."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    if backup_dir:
+        os.makedirs(backup_dir, exist_ok=True)
+        keep = os.path.join(backup_dir, os.path.basename(path) + ".original")
+        if not os.path.exists(keep):
+            with open(keep, "wb") as fh:
+                fh.write(raw)
+    nl = "\r\n" if b"\r\n" in raw else "\n"
+    lines = raw.decode("utf-8", "replace").split(nl)
+    section, left = "", dict(changes)
+    for i, line in enumerate(lines):
+        t = line.strip()
+        if t.startswith("[") and t.endswith("]"):
+            section = t[1:-1].upper()
+        elif "=" in t and not t.startswith(";"):
+            k = t.split("=", 1)[0].strip()
+            if (section, k) in left:
+                lines[i] = f"{k}={left.pop((section, k))}"
+    if left:
+        raise InstallError("settings not found in the file: " + ", ".join(k for _, k in left))
+    data = nl.join(lines).encode("utf-8")
+    tmp = path + ".mlm-tmp"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.replace(tmp, path)
+
+
+def update_layout_entry(pkg, rel):
+    """Refresh one file's size/date in a package's layout.json (MSFS checks them)."""
+    lay_path = os.path.join(pkg, "layout.json")
+    lay = read_json(lay_path)
+    if not isinstance(lay, dict) or not isinstance(lay.get("content"), list):
+        return
+    full = os.path.join(pkg, rel)
+    st = os.stat(full)
+    for e in lay["content"]:
+        if e.get("path") == rel:
+            e["size"] = st.st_size
+            e["date"] = int((st.st_mtime + 11644473600) * 10_000_000)
+    with open(lay_path, "w") as fh:
+        json.dump(lay, fh, indent=2)
+
+
+def save_maddog_settings(changes, community=None):
+    community = community or community_path()
+    path = maddog_ini_path(community)
+    write_ini_values(path, changes, backup_dir=os.path.join(DATA_HOME, "backups"))
+    update_layout_entry(os.path.join(community, MADDOG_PKG), "Data/maddogx.ini")
 
 
 def human_size(n):

@@ -1,6 +1,6 @@
 # MSFS 24 Mod Manager
 
-> **Early build (v0.1, before 1.0).** It works on the developer's own setup, but it hasn't
+> **Early build (v0.2, before 1.0).** It works on the developer's own setup, but it hasn't
 > been tested widely yet. Expect rough edges, keep copies of downloads you care about, and
 > please [report problems](../../issues). Things may change before 1.0.
 
@@ -23,13 +23,15 @@ change any aircraft developer's files or software.
 
 ### Flatpak (any distro, Steam Deck)
 
-Download the `.flatpak` file from the [latest release](../../releases), then:
+Install from the app's own update channel, so new versions arrive with `flatpak update`
+or in your software centre (Discover, GNOME Software, Steam Deck desktop mode):
 
 ```bash
-flatpak install --user MSFSModManager-0.1.0-x86_64.flatpak
+flatpak install --user https://jonathanclark-agasd.github.io/MSFSModManager/io.github.JonathanClark_AGASD.MSFSModManager.flatpakref
 ```
 
-It isn't on Flathub. To build it yourself instead, run this from this folder (needs `flatpak-builder`, or the
+Or download the `.flatpak` file from the [latest release](../../releases) and install it with
+`flatpak install --user <file>` (that copy doesn't update itself). The app isn't on Flathub. To build it yourself instead, run this from this folder (needs `flatpak-builder`, or the
 `org.flatpak.Builder` Flatpak):
 
 ```bash
@@ -75,11 +77,23 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
 - **Leftovers:** parts of a download that aren't Community packages, such as optional
   core-file patches, are listed as not installed.
 - **Replacing:** installing a livery that's already present asks before replacing it.
-- **Removing:** anything removed goes to your desktop trash, so it can be restored.
-  Liveries that ship with an aircraft are marked *Included* and can't be removed on their own.
+- **Removing:** **Remove** shows an **Undo** button for a few seconds, then moves the files to
+  your desktop trash, where they can still be restored. **Delete Permanently** frees the space
+  straight away and can't be undone. Liveries that ship with an aircraft are marked
+  *Included* and can't be removed on their own.
+- **Updating:** installing a newer version of something you have is offered as an update
+  (for example v1.2 → v1.3). Older or identical versions ask before replacing.
+- **Big installs:** a progress bar shows how far along it is. The app checks free space first,
+  and moves extracted files instead of copying them when they're on the same drive.
 - **Switching off:** an add-on that's switched off moves to `Community-disabled`, next to
   Community, where MSFS doesn't load it. Switching it back on moves it back.
-- **After changes:** restart MSFS so it picks them up.
+- **Profiles:** in the Add-ons tab, **Profiles → Save Current Setup** remembers which add-ons
+  are on. Switching to a profile turns add-ons on and off to match. Add-ons installed after
+  the profile was saved are left alone.
+- **Maddog X settings:** the gear button on the Maddog X tab adjusts cockpit sound volumes,
+  cockpit lighting, crew callouts and a few other options in the aircraft's settings file. A
+  copy of the original file is kept, and a Maddog X update may reset these.
+- **After changes:** restart MSFS so it picks them up. The app warns you when the sim is running.
 
 Add-ons that come as Windows installers (`.exe`) aren't handled. Install those the way
 their developer describes.
@@ -100,6 +114,10 @@ msfs-mod-manager FILE...                        # open the app and install these
 - `msfs-mod-manager`: the launcher and command line.
 
 Run the tests with `python3 -m unittest discover -s tests`. They need no sim install.
+
+Releases are automatic: pushing a tag such as `v0.3.0` runs the tests, builds and signs the
+Flatpak, publishes the update channel on GitHub Pages and attaches the `.flatpak` file to that
+tag's release (`.github/workflows/release.yml`).
 
 Bug reports and pull requests are welcome. For a livery that installs wrongly, include a
 link to the download.

@@ -1,0 +1,9 @@
+[Flatpak Ref]
+Title=MSFS 24 Mod Manager
+Name=io.github.JonathanClark_AGASD.MSFSModManager
+Branch=stable
+Url=https://jonathanclark-agasd.github.io/MSFSModManager/repo/
+IsRuntime=false
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+SuggestRemoteName=msfs-mod-manager
+GPGKey=mDMEax7gnRYJKwYBBAHaRw8BAQdAe9kejNfdlWU5FqcK4hB+qwFL20N2thpVFpdwhTa381K0Jk1TRlMgMjQgTW9kIE1hbmFnZXIgRmxhdHBhayByZXBvc2l0b3J5iJMEExYKADsWIQRAwZxefJSoB09zzy8awvWYWDl9PgUCax7gnQIbAwULCQgHAgIiAgYVCgkICwIEFgIDAQIeBwIXgAAKCRAawvWYWDl9Pu2aAQDaaoonfr/FC68iXEvqWtcRgUfF7Fy6X9i9t3d6rt0YngD+KS9RI4oUEo4CCXRSfQiNP+U9xwniSGSewgp0ahRrYAg=

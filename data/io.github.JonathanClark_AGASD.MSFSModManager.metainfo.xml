@@ -14,7 +14,8 @@
       <li>Drop a .zip, .rar or .7z download on the window to install it</li>
       <li>Browse liveries by aircraft, with a card grid for the Fly the Maddog X</li>
       <li>Convert older Maddog X liveries to the 2024 format without losing quality</li>
-      <li>Switch add-ons off and on, or move them to the trash</li>
+      <li>Switch add-ons off and on, or save sets of them as profiles</li>
+      <li>Adjust Maddog X cockpit sounds, lights and crew options</li>
       <li>Downloads that contain Windows programs are refused</li>
     </ul>
     <p>
@@ -58,6 +59,19 @@
     <category>Simulation</category>
   </categories>
   <releases>
+    <release version="0.2.0" date="2026-12-13" type="stable">
+      <description>
+        <p>Early build. New in this version:</p>
+        <ul>
+          <li>Undo after removing, and a Delete Permanently option</li>
+          <li>Progress bar and free-space check for big installs; downloads are moved instead of copied when possible</li>
+          <li>Installing a newer version of an add-on is offered as an update</li>
+          <li>Add-on profiles: saved on/off sets you can switch between</li>
+          <li>Maddog X settings window for cockpit sounds, lights and crew options</li>
+          <li>The "MSFS is running" warning now works in the Flatpak</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-13" type="stable">
       <description><p>First public early build. Expect rough edges.</p></description>
     </release>

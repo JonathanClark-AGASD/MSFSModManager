@@ -1,0 +1,59 @@
+name: Bug report
+description: Something didn't install, didn't show up, or the app misbehaved
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping test this early build. The details below make problems much quicker to fix.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: download
+    attributes:
+      label: Download link
+      description: For an install problem, a link to the livery or add-on (flightsim.to page, etc.).
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Menu → About.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install the app?
+      options: [Flatpak (update channel), Flatpak (.flatpak file), From source]
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution
+      placeholder: "Bazzite 43, SteamOS 3.8, Fedora 44, …"
+    validations:
+      required: true
+  - type: dropdown
+    id: steam
+    attributes:
+      label: Steam
+      options: [Native Steam (distro package), Flatpak Steam, Steam Deck, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: location
+    attributes:
+      label: Where is MSFS 2024 installed?
+      options: [Home drive (default library), Another drive, Community folder moved somewhere custom]
+  - type: textarea
+    id: log
+    attributes:
+      label: Install log or error message
+      description: Copy the text from the install window, or run `flatpak run io.github.JonathanClark_AGASD.MSFSModManager` in a terminal and paste what it prints.
+      render: text

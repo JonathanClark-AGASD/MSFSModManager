@@ -127,5 +127,136 @@ class CoreTests(unittest.TestCase):
             self.assertTrue(core.scan_packages(community)[0].enabled)
 
 
+def make_pkg(parent, name, version="1.0.0", extra_files=None):
+    pkg = os.path.join(parent, name)
+    os.makedirs(pkg, exist_ok=True)
+    with open(os.path.join(pkg, "manifest.json"), "w") as fh:
+        json.dump({"title": name, "package_version": version, "content_type": "MISC"}, fh)
+    for rel, text in (extra_files or {"a.txt": "hello"}).items():
+        full = os.path.join(pkg, rel)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as fh:
+            fh.write(text)
+    core.write_layout(pkg)
+    return pkg
+
+
+def zip_pkg(path, name, version):
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(f"{name}/manifest.json", json.dumps({"title": name, "package_version": version}))
+        zf.writestr(f"{name}/a.txt", "v" + version)
+        zf.writestr(f"{name}/layout.json", json.dumps({"content": []}))
+
+
+class NewFeatureTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.community = os.path.join(self.d, "Packages", "Community")
+        os.makedirs(self.community)
+        self._settings = (core.CONFIG_HOME, core.SETTINGS_FILE, core.DATA_HOME)
+        core.CONFIG_HOME = os.path.join(self.d, "config")
+        core.SETTINGS_FILE = os.path.join(core.CONFIG_HOME, "settings.json")
+        core.DATA_HOME = os.path.join(self.d, "data")
+
+    def tearDown(self):
+        core.CONFIG_HOME, core.SETTINGS_FILE, core.DATA_HOME = self._settings
+        self.tmp.cleanup()
+
+    def test_steam_log_running_state(self):
+        start = "[t] AppID 2537590 adding PID 5 as a tracked process\n"
+        stop = "[t] Remove 2537590 from running list\n"
+        self.assertTrue(core._sim_in_steam_log(start))
+        self.assertFalse(core._sim_in_steam_log(start + stop))
+        self.assertTrue(core._sim_in_steam_log(start + stop + start))
+        self.assertFalse(core._sim_in_steam_log("[t] AppID 123 adding PID 5 as a tracked process"))
+
+    def test_compare_versions(self):
+        self.assertEqual(core.compare_versions("1.2.0", "1.10.0"), "newer")
+        self.assertEqual(core.compare_versions("2.0", "1.9"), "older")
+        self.assertEqual(core.compare_versions("1.0", "1.0"), "same")
+        self.assertEqual(core.compare_versions("", "1.0"), "")
+
+    def test_update_is_detected_then_applied(self):
+        old, new = os.path.join(self.d, "old.zip"), os.path.join(self.d, "new.zip")
+        zip_pkg(old, "mod", "1.0.0")
+        zip_pkg(new, "mod", "1.1.0")
+        core.install(old, community=self.community, log=lambda m: None)
+        with self.assertRaises(core.AlreadyInstalled) as cm:
+            core.install(new, community=self.community, log=lambda m: None)
+        self.assertEqual((cm.exception.old, cm.exception.new, cm.exception.change), ("1.0.0", "1.1.0", "newer"))
+        orig_trash = core.trash
+        core.trash = lambda p: __import__("shutil").rmtree(p)   # no desktop trash in tests
+        try:
+            core.install(new, community=self.community, replace=True, log=lambda m: None)
+        finally:
+            core.trash = orig_trash
+        self.assertEqual(core.package_version(os.path.join(self.community, "mod")), "1.1.0")
+
+    def test_extracted_download_is_moved_not_copied(self):
+        z = os.path.join(self.d, "m.zip")
+        zip_pkg(z, "mod", "1.0")
+        seen = []
+        core.install(z, community=self.community, log=lambda m: None, progress=seen.append)
+        self.assertTrue(os.path.isfile(os.path.join(self.community, "mod", "a.txt")))
+        self.assertIn(None, seen)   # 'working' pulse while extracting
+        self.assertFalse(os.listdir(os.path.join(self.d, "Packages", ".mlm-work")))  # work folder cleaned
+
+    def test_copy_reports_progress_and_checks_space(self):
+        src = make_pkg(self.d, "src", extra_files={"big.bin": "x" * 5000, "b.txt": "y"})
+        seen = []
+        core._copy_tree(src, os.path.join(self.community, "copy"), progress=seen.append)
+        self.assertAlmostEqual(seen[-1], 1.0, places=2)
+        with self.assertRaises(core.InstallError):
+            core.check_space(self.d, 10 ** 15)
+
+    def test_remove_undo_and_permanent_delete(self):
+        pkg = make_pkg(self.community, "mod")
+        p = core.scan_packages(self.community)[0]
+        r = core.remove_package(p, self.community)
+        self.assertFalse(os.path.exists(pkg))
+        self.assertEqual(core.scan_packages(self.community), [])
+        r.undo()
+        self.assertTrue(os.path.isfile(os.path.join(pkg, "a.txt")))
+        r2 = core.remove_package(core.scan_packages(self.community)[0], self.community)
+        r2.finish(permanent=True)
+        self.assertFalse(os.path.exists(pkg))
+        self.assertEqual(os.listdir(core.held_dir(self.community)), [])
+        with self.assertRaises(core.InstallError):
+            r2.undo()
+
+    def test_profiles(self):
+        make_pkg(self.community, "a")
+        make_pkg(self.community, "b")
+        pk = {p.name: p for p in core.scan_packages(self.community)}
+        core.set_enabled(pk["b"], False, self.community)
+        core.save_profile("only a", core.scan_packages(self.community))
+        pk = {p.name: p for p in core.scan_packages(self.community)}
+        core.set_enabled(pk["b"], True, self.community)
+        core.set_enabled(pk["a"], False, self.community)
+        make_pkg(self.community, "c")  # installed after the profile: left alone
+        changed, missing = core.apply_profile("only a", self.community)
+        state = {p.name: p.enabled for p in core.scan_packages(self.community)}
+        self.assertEqual((changed, missing), (2, []))
+        self.assertEqual(state, {"a": True, "b": False, "c": True})
+        core.delete_profile("only a")
+        self.assertEqual(core.profiles(), {})
+
+    def test_ini_edit_keeps_crlf_comments_and_layout(self):
+        pkg = make_pkg(self.community, "lsh-maddogx-aircraft",
+                       extra_files={"Data/maddogx.ini": "[SYSTEM]\r\n; comment\r\nPNFCalls=1\r\n"
+                                                        "[SOUND]\r\nVolCockpit=60\r\nVolAC=40\r\n"})
+        core.save_maddog_settings({("SOUND", "VolCockpit"): "85", ("SYSTEM", "PNFCalls"): "0"}, self.community)
+        raw = open(os.path.join(pkg, "Data", "maddogx.ini"), "rb").read()
+        self.assertEqual(raw, b"[SYSTEM]\r\n; comment\r\nPNFCalls=0\r\n[SOUND]\r\nVolCockpit=85\r\nVolAC=40\r\n")
+        self.assertEqual(core.layout_problems(pkg), [])
+        backup = os.path.join(core.DATA_HOME, "backups", "maddogx.ini.original")
+        self.assertIn(b"VolCockpit=60", open(backup, "rb").read())
+        vals = core.read_ini_values(os.path.join(pkg, "Data", "maddogx.ini"))
+        self.assertEqual(vals[("SOUND", "VolCockpit")], "85")
+        with self.assertRaises(core.InstallError):
+            core.save_maddog_settings({("SOUND", "Nope"): "1"}, self.community)
+
+
 if __name__ == "__main__":
     unittest.main()

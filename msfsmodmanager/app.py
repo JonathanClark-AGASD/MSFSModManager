@@ -122,6 +122,9 @@ class InstallDialog(Adw.Dialog):
         self.spinner = Adw.Spinner()
         hb.pack_start(self.spinner)
         view.add_top_bar(hb)
+        self.bar = Gtk.ProgressBar(margin_start=14, margin_end=14, margin_top=4, show_text=False)
+        self._pulsing = 0
+        view.add_top_bar(self.bar)
         self.buf = Gtk.TextBuffer()
         tv = Gtk.TextView(buffer=self.buf, editable=False, cursor_visible=False, monospace=True,
                           wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=12, bottom_margin=12,
@@ -137,6 +140,24 @@ class InstallDialog(Adw.Dialog):
     def log(self, msg):
         GLib.idle_add(self._append, msg)
 
+    def progress(self, frac):
+        """Called from the worker thread: a fraction, or None while the length is unknown."""
+        GLib.idle_add(self._set_progress, frac)
+
+    def _set_progress(self, frac):
+        if frac is None:
+            if not self._pulsing:
+                self._pulsing = GLib.timeout_add(120, lambda: (self.bar.pulse(), True)[1])
+        else:
+            self._stop_pulse()
+            self.bar.set_fraction(min(1.0, frac))
+        return False
+
+    def _stop_pulse(self):
+        if self._pulsing:
+            GLib.source_remove(self._pulsing)
+            self._pulsing = 0
+
     def _append(self, msg):
         end = self.buf.get_end_iter()
         self.buf.insert(end, msg + "\n")
@@ -149,18 +170,19 @@ class InstallDialog(Adw.Dialog):
             name = os.path.basename(src.rstrip("/"))
             self.log(f"── {name}")
             try:
-                out = core.install(src, community=community, replace=self.replace, log=self.log)
+                self.progress(None)
+                out = core.install(src, community=community, replace=self.replace, log=self.log,
+                                   progress=self.progress)
+                self.progress(1.0)
                 for p in out:
                     self.log(f"✔ Installed as {os.path.basename(p)}")
                 self.ok.append(name)
+            except core.AlreadyInstalled as e:
+                self.conflicts.append((src, e))
+                self.log(f"• Skipped: {e}")
             except core.InstallError as e:
-                msg = str(e)
-                if msg.startswith("already installed"):
-                    self.conflicts.append(src)
-                    self.log(f"• Skipped: {msg}")
-                else:
-                    self.failed.append(name)
-                    self.log(f"✘ {msg}")
+                self.failed.append(name)
+                self.log(f"✘ {e}")
             except Exception as e:  # keep the app alive, show what happened
                 self.failed.append(name)
                 self.log(f"✘ Unexpected error: {e}")
@@ -169,6 +191,8 @@ class InstallDialog(Adw.Dialog):
         GLib.idle_add(self._finished)
 
     def _finished(self):
+        self._stop_pulse()
+        self.bar.set_fraction(1.0 if not self.failed else self.bar.get_fraction())
         self.spinner.set_visible(False)
         self.close_btn.set_sensitive(True)
         self.set_can_close(True)
@@ -182,19 +206,28 @@ class InstallDialog(Adw.Dialog):
         return False
 
     def _ask_replace(self):
-        names = "\n".join(os.path.basename(c) for c in self.conflicts)
-        dlg = Adw.AlertDialog(heading="Already installed",
-                              body=f"These liveries are already in your Community folder:\n\n{names}\n\n"
-                                   "Replace the installed copies? The old ones go to the trash.")
+        lines = []
+        for src, e in self.conflicts:
+            what = {"newer": f"update v{e.old} → v{e.new}",
+                    "older": f"⚠ older than the installed v{e.old}",
+                    "same": f"same version (v{e.new})"}.get(e.change, "already installed")
+            lines.append(f"• {os.path.basename(src)}: {what}")
+        updates = all(e.change == "newer" for _, e in self.conflicts)
+        heading = "Updates available" if updates else "Already installed"
+        body = "\n".join(lines) + "\n\n" + ("Install the new versions? The old ones go to the trash."
+                                            if updates else
+                                            "Replace the installed copies? The old ones go to the trash.")
+        dlg = Adw.AlertDialog(heading=heading, body=body)
         dlg.add_response("cancel", "Keep Existing")
-        dlg.add_response("replace", "Replace")
-        dlg.set_response_appearance("replace", Adw.ResponseAppearance.DESTRUCTIVE)
-        dlg.set_default_response("cancel")
+        dlg.add_response("replace", "Update" if updates else "Replace")
+        dlg.set_response_appearance("replace", Adw.ResponseAppearance.SUGGESTED if updates
+                                    else Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("replace" if updates else "cancel")
 
         def on_resp(_d, resp):
             if resp == "replace":
                 self.close()
-                InstallDialog(self.win, self.conflicts, replace=True).present(self.win)
+                InstallDialog(self.win, [src for src, _ in self.conflicts], replace=True).present(self.win)
         dlg.connect("response", on_resp)
         dlg.present(self)
 
@@ -206,6 +239,9 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title="MSFS 24 Mod Manager", default_width=1180, default_height=780)
         self.liveries = []
         self.variant = "all"
+        self.pending_removals = []
+        self.connect("close-request", self._on_close)
+        GLib.timeout_add_seconds(10, self._watch_sim)
 
         self.toasts = Adw.ToastOverlay()
         view = Adw.ToolbarView()
@@ -286,6 +322,10 @@ class Window(Adw.ApplicationWindow):
         self.maddog_count = Gtk.Label(hexpand=True, xalign=1)
         self.maddog_count.add_css_class("dim-label")
         bar.append(self.maddog_count)
+        settings = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Maddog X settings (sound, lights, crew)")
+        settings.add_css_class("flat")
+        settings.connect("clicked", lambda *_: self.show_maddog_settings())
+        bar.append(settings)
         box.append(bar)
 
         self.flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
@@ -481,6 +521,18 @@ class Window(Adw.ApplicationWindow):
         bar = Gtk.Box(spacing=12, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
         self.addon_bar = Gtk.Box()
         bar.append(self.addon_bar)
+        self.profile_btn = Gtk.MenuButton(label="Profiles", tooltip_text="Saved sets of add-ons to switch on and off together",
+                                          always_show_arrow=True)
+        bar.append(self.profile_btn)
+        act = Gio.SimpleAction.new("apply-profile", GLib.VariantType.new("s"))
+        act.connect("activate", lambda _a, v: self.apply_profile(v.get_string()))
+        self.add_action(act)
+        act = Gio.SimpleAction.new("delete-profile", GLib.VariantType.new("s"))
+        act.connect("activate", lambda _a, v: self.delete_profile(v.get_string()))
+        self.add_action(act)
+        act = Gio.SimpleAction.new("save-profile", None)
+        act.connect("activate", lambda *_: self.save_profile())
+        self.add_action(act)
         self.addon_search = Gtk.SearchEntry(placeholder_text="Search add-ons", hexpand=True, halign=Gtk.Align.END,
                                             width_chars=24)
         self.addon_search.connect("search-changed", lambda *_: self._apply_addon_filter())
@@ -513,6 +565,7 @@ class Window(Adw.ApplicationWindow):
         tg.set_active_name(self.addon_filter)
         tg.connect("notify::active-name", self._on_addon_cat)
         self.addon_bar.append(tg)
+        self._fill_profile_menu()
         on = sum(p.enabled for p in self.packages)
         off = len(self.packages) - on
         size_on = sum(p.size for p in self.packages if p.enabled)
@@ -599,26 +652,221 @@ class Window(Adw.ApplicationWindow):
         return False
 
     def confirm_remove_addon(self, p):
-        body = (f"{p.name} ({core.human_size(p.size)}) is moved to the trash, so you can restore it.")
+        body = (f"{p.name} ({core.human_size(p.size)})")
         if p.category == "Aircraft":
-            body = "This removes the aircraft itself. " + body + \
-                   " To stop loading it without removing it, switch it off instead."
-        dlg = Adw.AlertDialog(heading=f"Remove {p.title}?", body=body)
+            body = "This removes the aircraft itself: " + body + \
+                   ". To stop loading it without removing it, switch it off instead."
+        self._confirm_removal(f"Remove {p.title}?", body, lambda: core.remove_package(p))
+
+    # ---------------- removal (undo / trash / delete permanently)
+
+    def _confirm_removal(self, heading, body, do_remove):
+        body += ("\n\nRemove moves it to the trash, and you can undo it right away. "
+                 "Delete Permanently frees the space now and can't be undone.")
+        dlg = Adw.AlertDialog(heading=heading, body=body)
         dlg.add_response("cancel", "Cancel")
+        dlg.add_response("delete", "Delete Permanently")
         dlg.add_response("remove", "Remove")
-        dlg.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
-        dlg.set_default_response("cancel")
+        dlg.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_response_appearance("remove", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("remove")
+        dlg.set_close_response("cancel")
 
         def on_resp(_d, resp):
-            if resp != "remove":
+            if resp == "remove":
+                self._remove(do_remove, permanent=False)
+            elif resp == "delete":
+                self._confirm_delete(do_remove)
+        dlg.connect("response", on_resp)
+        dlg.present(self)
+
+    def _confirm_delete(self, do_remove):
+        dlg = Adw.AlertDialog(heading="Delete permanently?",
+                              body="It won't go to the trash, and it can't be brought back. "
+                                   "You'd have to download and install it again.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("delete", "Delete Permanently")
+        dlg.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+        dlg.connect("response", lambda _d, r: r == "delete" and self._remove(do_remove, permanent=True))
+        dlg.present(self)
+
+    def _remove(self, do_remove, permanent):
+        try:
+            r = do_remove()
+        except (core.InstallError, OSError) as e:
+            self.toast(f"Couldn't remove: {e}")
+            self.refresh()
+            return
+        self.refresh()
+        if permanent:
+            threading.Thread(target=self._finish_removal, args=(r, True), daemon=True).start()
+            self.toast(f"Deleted {r.label} permanently")
+            return
+        self.pending_removals.append(r)
+        t = Adw.Toast(title=GLib.markup_escape_text(f"Removed {r.label}"), button_label="Undo", timeout=10)
+        t.undone = False
+
+        def on_undo(*_):
+            t.undone = True
+            try:
+                r.undo()
+                self.pending_removals.remove(r)
+                self.toast(f"Restored {r.label}")
+            except (core.InstallError, OSError) as e:
+                self.toast(f"Couldn't undo: {e}")
+            self.refresh()
+
+        def on_dismissed(*_):
+            if not t.undone and r in self.pending_removals:
+                self.pending_removals.remove(r)
+                threading.Thread(target=self._finish_removal, args=(r, False), daemon=True).start()
+        t.connect("button-clicked", on_undo)
+        t.connect("dismissed", on_dismissed)
+        self.toasts.add_toast(t)
+
+    def _finish_removal(self, r, permanent):
+        try:
+            r.finish(permanent=permanent)
+        except (core.InstallError, OSError) as e:
+            GLib.idle_add(self.toast, f"Couldn't finish removing {r.label}: {e}")
+
+    def _on_close(self, *_):
+        for r in list(self.pending_removals):
+            try:
+                r.finish()
+            except (core.InstallError, OSError):
+                pass   # left in the holding folder; trashed next start
+        self.pending_removals.clear()
+        return False
+
+    def _watch_sim(self):
+        if not getattr(self, "_legacy", None):
+            self._update_banner()
+        return True
+
+    # ---------------- profiles
+
+    def _fill_profile_menu(self):
+        menu = Gio.Menu()
+        names = sorted(core.profiles(), key=str.lower)
+        if names:
+            sec = Gio.Menu()
+            for n in names:
+                item = Gio.MenuItem.new(n, None)
+                item.set_action_and_target_value("win.apply-profile", GLib.Variant.new_string(n))
+                sec.append_item(item)
+            menu.append_section("Switch to", sec)
+        menu.append("Save Current Setup as Profile…", "win.save-profile")
+        if names:
+            dels = Gio.Menu()
+            for n in names:
+                item = Gio.MenuItem.new(n, None)
+                item.set_action_and_target_value("win.delete-profile", GLib.Variant.new_string(n))
+                dels.append_item(item)
+            menu.append_submenu("Delete Profile", dels)
+        self.profile_btn.set_menu_model(menu)
+
+    def save_profile(self):
+        dlg = Adw.AlertDialog(heading="Save profile",
+                              body="Saves which add-ons are on and off right now. "
+                                   "Add-ons installed later are left alone when you switch to it.")
+        entry = Gtk.Entry(placeholder_text="e.g. Maddog flights", activates_default=True)
+        dlg.set_extra_child(entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("save", "Save")
+        dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("save")
+        dlg.set_close_response("cancel")
+
+        def on_resp(_d, resp):
+            name = entry.get_text().strip()
+            if resp != "save" or not name:
+                return
+            core.save_profile(name, self.packages)
+            self._fill_profile_menu()
+            self.toast(f"Saved profile “{name}”")
+        dlg.connect("response", on_resp)
+        dlg.present(self)
+
+    def apply_profile(self, name):
+        try:
+            changed, missing = core.apply_profile(name)
+        except (core.InstallError, OSError) as e:
+            self.toast(f"Couldn't switch profile: {e}")
+            self.refresh()
+            return
+        msg = f"Switched to “{name}”: {changed} add-on{'s' if changed != 1 else ''} changed"
+        if missing:
+            msg += f", {len(missing)} no longer installed"
+        if core.sim_running():
+            msg += ". Restart MSFS to apply"
+        self.toast(msg)
+        self.refresh()
+
+    def delete_profile(self, name):
+        core.delete_profile(name)
+        self._fill_profile_menu()
+        self.toast(f"Deleted profile “{name}”")
+
+    # ---------------- Maddog X settings
+
+    def show_maddog_settings(self):
+        path = core.maddog_ini_path()
+        if not os.path.isfile(path):
+            self.toast("The Maddog X settings file wasn't found")
+            return
+        vals = core.read_ini_values(path)
+        changes = {}
+        dlg = Adw.PreferencesDialog(title="Maddog X Settings", search_enabled=True)
+        page = Adw.PreferencesPage()
+        note = Adw.PreferencesGroup(description="Changes are saved to the aircraft's own settings file "
+                                                "(maddogx.ini) when you close this window, and apply the next "
+                                                "time you load the Maddog. A copy of the original file is kept. "
+                                                "A Maddog X update may reset these.")
+        page.add(note)
+        for title, items in core.MADDOG_SETTINGS:
+            grp = Adw.PreferencesGroup(title=title)
+            for sec, key, label, kind, extra in items:
+                cur = vals.get((sec, key))
+                if cur is None:
+                    continue
+                if kind in ("vol", "pct"):
+                    try:
+                        v = float(cur)
+                    except ValueError:
+                        continue
+                    row = Adw.SpinRow.new_with_range(0, 100, 5)
+                    row.set_title(label)
+                    row.set_value(v)
+                    row.connect("notify::value", lambda r, _p, k=(sec, key): changes.__setitem__(k, str(int(r.get_value()))))
+                elif kind == "bool":
+                    row = Adw.SwitchRow(title=label, active=cur.strip() not in ("0", ""))
+                    row.connect("notify::active", lambda r, _p, k=(sec, key): changes.__setitem__(k, "1" if r.get_active() else "0"))
+                else:
+                    row = Adw.ComboRow(title=label, model=Gtk.StringList.new(extra))
+                    try:
+                        row.set_selected(min(int(cur), len(extra) - 1))
+                    except ValueError:
+                        pass
+                    row.connect("notify::selected", lambda r, _p, k=(sec, key): changes.__setitem__(k, str(r.get_selected())))
+                grp.add(row)
+            page.add(grp)
+        dlg.add(page)
+
+        def on_closed(*_):
+            if not changes:
+                return
+            if core.sim_running():
+                self.toast("MSFS is running: close the sim and try again, so it doesn't overwrite your changes")
                 return
             try:
-                core.remove_package(p)
-                self.toast(f"Removed {p.title}")
-            except OSError as e:
-                self.toast(f"Couldn't remove: {e}")
-            self.refresh()
-        dlg.connect("response", on_resp)
+                core.save_maddog_settings(changes)
+                self.toast(f"Saved {len(changes)} Maddog X setting{'s' if len(changes) != 1 else ''}")
+            except (core.InstallError, OSError) as e:
+                self.toast(f"Couldn't save the Maddog X settings: {e}")
+        dlg.connect("closed", on_closed)
         dlg.present(self)
 
     # ---------------- actions
@@ -664,25 +912,8 @@ class Window(Adw.ApplicationWindow):
         InstallDialog(self, paths).present(self)
 
     def confirm_remove(self, lv):
-        dlg = Adw.AlertDialog(heading=f"Remove {lv.name}?",
-                              body=f"The package {lv.package} is moved to the trash, so you can restore it. "
-                                   "Restart MSFS afterwards.")
-        dlg.add_response("cancel", "Cancel")
-        dlg.add_response("remove", "Remove")
-        dlg.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
-        dlg.set_default_response("cancel")
-
-        def on_resp(_d, resp):
-            if resp != "remove":
-                return
-            try:
-                core.remove(lv)
-                self.toast(f"Removed {lv.name}")
-            except (core.InstallError, OSError) as e:
-                self.toast(f"Couldn't remove: {e}")
-            self.refresh()
-        dlg.connect("response", on_resp)
-        dlg.present(self)
+        self._confirm_removal(f"Remove {lv.name}?", f"From the package {lv.package}.",
+                              lambda: core.remove(lv))
 
     def on_banner(self, *_):
         legacy = getattr(self, "_legacy", [])
@@ -784,6 +1015,7 @@ class InstallDialogConvert(InstallDialog):
         for lv in self.liveries:
             self.log(f"── {lv.name}")
             try:
+                self.progress(None)
                 new = core.convert_installed(lv, log=self.log)
                 self.log(f"✔ Now {os.path.basename(new)}")
                 self.ok.append(lv.name)
@@ -814,12 +1046,19 @@ class App(Adw.Application):
         Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(icons)
 
     def do_activate(self):
+        if not self.props.active_window and core.community_path():
+            threading.Thread(target=core.finish_leftover_removals, daemon=True).start()
         win = self.props.active_window or Window(self)
         win.present()
         if self.page:
             win.stack.set_visible_child_name(self.page)
         if os.environ.get("MLM_PREFS"):  # screenshot testing
             win.show_preferences()
+        if os.environ.get("MLM_MADDOG_SETTINGS"):  # screenshot testing
+            win.show_maddog_settings()
+        if os.environ.get("MLM_REMOVE_DIALOG"):  # screenshot testing
+            p = next(p for p in win.packages if p.name == os.environ["MLM_REMOVE_DIALOG"])
+            win.confirm_remove_addon(p)
         if os.environ.get("MLM_AIRCRAFT"):  # screenshot testing
             tg = win.aircraft_bar.get_first_child()
             tg.set_active_name(os.environ["MLM_AIRCRAFT"])

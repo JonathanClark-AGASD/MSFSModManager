@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MSFS 24 Mod Manager
+GenericName=Mod Manager
+Comment=Install and manage Microsoft Flight Simulator 2024 liveries and add-ons
+Exec=msfs-mod-manager %F
+Icon=io.github.JonathanClark_AGASD.MSFSModManager
+Categories=Game;Simulation;
+Keywords=msfs;flight;simulator;livery;addon;mod;community;maddog;md80;
+Terminal=false
+StartupNotify=true

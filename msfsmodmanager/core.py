@@ -1,0 +1,978 @@
+"""Community-folder model for MSFS 2024 (Steam/Proton): scan, install and remove liveries.
+
+Package kinds an archive can contain:
+  * native package    - manifest.json at its root (any aircraft); copied in, layout fixed
+  * maddog bare       - livery.cfg + texture.* folder for the native Maddog (made for
+                        Leonardo's Maddog Manager); wrapped into a package
+  * maddog legacy     - 2020-style Maddog package (aircraft.cfg, base_container
+                        ..\\MaddogX20th[83|88], DDS textures); converted to native
+"""
+import configparser
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from dataclasses import dataclass, field
+
+from . import ktx
+
+STEAM_APPID = "2537590"   # Microsoft Flight Simulator 2024 on Steam
+ROAMING_REL = "drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024"
+CONFIG_HOME = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "msfs-mod-manager")
+SETTINGS_FILE = os.path.join(CONFIG_HOME, "settings.json")
+MADDOG_PKG = "lsh-maddogx-aircraft"
+MADDOG_AIRCRAFT = "MaddogX20thNV"
+MADDOG_VARIANTS = {"MADDOGX20TH": "MD82", "MADDOGX20TH83": "MD83", "MADDOGX20TH88": "MD88"}
+VARIANT_LABEL = {"MD82": "MD-82", "MD83": "MD-83", "MD88": "MD-88", "": "All variants"}
+ALLOWED_JUNK = {"msfslayoutgenerator.exe"}  # bundled by many authors; never needed here
+# programs that would run on the PC. (.js is fine: MSFS panels run it inside the sim's UI.)
+FORBIDDEN_EXT = {".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".msi", ".scr", ".com", ".sh", ".jar", ".lnk"}
+ARCHIVE_EXT = (".zip", ".rar", ".7z")
+DATA_HOME = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "msfs-mod-manager")
+CACHE_HOME = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "msfs-mod-manager")
+
+# friendlier names for aircraft folders we know about
+AIRCRAFT_NAMES = {
+    "MADDOGX20THNV": "Fly the Maddog X (MD-80)",
+    "FLYBYWIRE_A320_NEO": "FlyByWire A32NX",
+    "TU154M": "Tupolev Tu-154M",
+    "TU154M_NATIVE": "Tupolev Tu-154M",
+}
+
+
+class InstallError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- paths
+
+def steam_roots():
+    """Steam installs: native, Flatpak, and the ~/.steam links. Existing ones only, no duplicates."""
+    home = os.path.expanduser("~")
+    cands = [
+        os.path.join(home, ".local/share/Steam"),
+        os.path.join(home, ".steam/steam"),
+        os.path.join(home, ".steam/root"),
+        os.path.join(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+        os.path.join(home, ".var/app/com.valvesoftware.Steam/data/Steam"),
+    ]
+    out, seen = [], set()
+    for c in cands:
+        if os.path.isdir(os.path.join(c, "steamapps")):
+            real = os.path.realpath(c)
+            if real not in seen:
+                seen.add(real)
+                out.append(c)
+    return out
+
+
+def _vdf_paths(vdf_text):
+    """Library paths from libraryfolders.vdf, with the app ids each one holds."""
+    libs, cur = [], None
+    for line in vdf_text.splitlines():
+        m = re.match(r'\s*"path"\s*"(.*)"', line)
+        if m:
+            cur = {"path": m.group(1).replace("\\\\", "\\"), "apps": set()}
+            libs.append(cur)
+            continue
+        m = re.match(r'\s*"(\d+)"\s*"\d+"', line)
+        if m and cur is not None:
+            cur["apps"].add(m.group(1))
+    return libs
+
+
+def steam_libraries():
+    """Every Steam library folder, the one holding MSFS 2024 first."""
+    libs, seen = [], set()
+    for root in steam_roots():
+        vdf = os.path.join(root, "steamapps", "libraryfolders.vdf")
+        found = _vdf_paths(read_text(vdf)) or [{"path": root, "apps": set()}]
+        for lib in found:
+            path = lib["path"]
+            if not os.path.isdir(os.path.join(path, "steamapps")):
+                continue
+            real = os.path.realpath(path)
+            if real in seen:
+                continue
+            seen.add(real)
+            libs.append((STEAM_APPID not in lib["apps"], path))
+        if not found:
+            libs.append((True, root))
+    return [p for _, p in sorted(libs, key=lambda t: t[0])]
+
+
+def find_prefix():
+    """The Proton prefix MSFS 2024 runs in, or None."""
+    for lib in steam_libraries():
+        pfx = os.path.join(lib, "steamapps", "compatdata", STEAM_APPID, "pfx")
+        if os.path.isdir(os.path.join(pfx, ROAMING_REL)):
+            return pfx
+    return None
+
+
+def load_settings():
+    s = read_json(SETTINGS_FILE)
+    return s if isinstance(s, dict) else {}
+
+
+def save_settings(**changes):
+    s = load_settings()
+    s.update(changes)
+    s = {k: v for k, v in s.items() if v not in (None, "")}
+    os.makedirs(CONFIG_HOME, exist_ok=True)
+    with open(SETTINGS_FILE, "w") as fh:
+        json.dump(s, fh, indent=2)
+
+
+def detect_community_path():
+    """Community folder found automatically: UserCfg.opt's InstalledPackagesPath inside the
+    MSFS 2024 Proton prefix (any Steam library), mapped from its Windows path."""
+    pfx = find_prefix()
+    if not pfx:
+        return None
+    roaming = os.path.join(pfx, ROAMING_REL)
+    raw = read_text(os.path.join(roaming, "UserCfg.opt"))
+    m = re.search(r'^\s*InstalledPackagesPath\s+"([^"]+)"', raw, re.M)
+    if m:
+        win = m.group(1)
+        if re.match(r"^[A-Za-z]:\\", win):
+            if win[0].lower() == "c":
+                drive_root = os.path.join(pfx, "drive_c")
+            else:  # other drives are symlinks Wine keeps in dosdevices
+                drive_root = os.path.join(pfx, "dosdevices", win[0].lower() + ":")
+            path = os.path.join(drive_root, win[3:].replace("\\", "/"), "Community")
+            if os.path.isdir(path):
+                return path
+    path = os.path.join(roaming, "Packages", "Community")
+    return path if os.path.isdir(path) else None
+
+
+_community_cache = None
+
+
+def community_path(refresh=False):
+    """The Community folder to use: the one set in settings, else the detected one."""
+    global _community_cache
+    if _community_cache and not refresh:
+        return _community_cache
+    chosen = load_settings().get("community_path")
+    if chosen and os.path.isdir(chosen):
+        _community_cache = chosen
+    else:
+        _community_cache = detect_community_path() or ""
+    return _community_cache
+
+
+def maddog_base(community=None):
+    return os.path.join(community or community_path(), MADDOG_PKG, "SimObjects", "Airplanes", MADDOG_AIRCRAFT)
+
+
+def maddog_installed(community=None):
+    return os.path.isdir(maddog_base(community))
+
+
+def sim_running():
+    """True if MSFS 2024 is running (best effort; always False inside a sandbox)."""
+    try:
+        for pid in os.listdir("/proc"):
+            if pid.isdigit():
+                try:
+                    with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                        if b"FlightSimulator2024" in fh.read():
+                            return True
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return False
+
+
+# ---------------------------------------------------------------- cfg helpers
+
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\ufeff"))
+
+
+def cfg_value(raw, key):
+    m = re.search(rf"^\s*{re.escape(key)}\s*=\s*\"?([^\"\r\n;]*)\"?", raw, re.M | re.I)
+    return m.group(1).translate(_INVISIBLE).strip() if m else ""
+
+
+def read_text(path):
+    try:
+        with open(path, errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+SHORT_NAMES = {
+    "MADDOGX20THNV": "Maddog X",
+    "FLYBYWIRE_A320_NEO": "A32NX",
+    "TU154M": "Tu-154M",
+    "TU154M_NATIVE": "Tu-154M",
+}
+
+
+def short_aircraft(folder):
+    """Compact name for filter tabs."""
+    if folder.upper() in SHORT_NAMES:
+        return SHORT_NAMES[folder.upper()]
+    name = pretty_aircraft(folder)
+    return name if len(name) <= 18 else name[:17] + "…"
+
+
+def pretty_aircraft(folder):
+    return AIRCRAFT_NAMES.get(folder.upper(), folder.replace("_", " "))
+
+
+# ---------------------------------------------------------------- data
+
+@dataclass
+class Livery:
+    aircraft: str            # aircraft folder the livery attaches to (native) or base container (legacy)
+    name: str
+    registration: str
+    airline: str
+    package: str             # Community package folder name
+    path: str                # livery folder (native) / aircraft.cfg folder (legacy)
+    thumbnail: str = ""
+    variant: str = ""        # Maddog: MD82/MD83/MD88, "" = all
+    builtin: bool = False
+    legacy: bool = False     # old-style livery (base_container); for the Maddog this means unconverted
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def aircraft_label(self):
+        return pretty_aircraft(self.aircraft)
+
+    @property
+    def is_maddog(self):
+        return self.aircraft.upper() == MADDOG_AIRCRAFT.upper() or self.aircraft.upper() in MADDOG_VARIANTS
+
+
+def _thumb(folder):
+    for sub in ("thumbnail", "."):
+        for name in ("thumbnail.png", "thumbnail.jpg", "thumbnail_side.png", "thumbnail_small.jpg", "thumbnail_small.png"):
+            for cand in glob.glob(os.path.join(folder, sub, "*")):
+                if os.path.basename(cand).lower() == name:
+                    return cand
+    return ""
+
+
+def _ci(parent, *names):
+    """Case-insensitive path join (packages use both Airplanes and AirPlanes)."""
+    cur = parent
+    for n in names:
+        try:
+            match = next((e for e in os.listdir(cur) if e.lower() == n.lower()), None)
+        except OSError:
+            return None
+        if match is None:
+            return None
+        cur = os.path.join(cur, match)
+    return cur
+
+
+def _is_aircraft_package(airplanes):
+    """True if the package ships an aircraft itself (not only liveries for one)."""
+    for ac in os.listdir(airplanes):
+        acdir = os.path.join(airplanes, ac)
+        if not os.path.isdir(acdir):
+            continue
+        cfg = _ci(acdir, "aircraft.cfg")
+        if cfg and not cfg_value(read_text(cfg), "base_container"):
+            return True
+        # native modular aircraft define their variants in presets/ (livery packs may
+        # override common/ files, which doesn't make them the aircraft)
+        if _ci(acdir, "presets"):
+            return True
+    return False
+
+
+def scan(community=None):
+    """All liveries in Community, native and legacy, for every aircraft."""
+    community = community or community_path()
+    out = []
+    try:
+        packages = sorted(os.listdir(community))
+    except OSError:
+        return out
+    for pkg in packages:
+        root = os.path.join(community, pkg)
+        if pkg.startswith(".") or not os.path.isdir(root):
+            continue
+        airplanes = _ci(root, "SimObjects", "Airplanes")
+        if not airplanes or not os.path.isdir(airplanes):
+            continue
+        ships_aircraft = _is_aircraft_package(airplanes)
+        for ac in sorted(os.listdir(airplanes)):
+            acdir = os.path.join(airplanes, ac)
+            # native modular liveries: <aircraft>/liveries/<creator>/<name>/livery.cfg
+            for cfg in sorted(glob.glob(os.path.join(acdir, "liveries", "*", "*", "livery.cfg"))):
+                d = os.path.dirname(cfg)
+                raw = read_text(cfg)
+                tag = cfg_value(raw, "required_tags").upper()
+                out.append(Livery(
+                    aircraft=ac, name=cfg_value(raw, "name") or os.path.basename(d),
+                    registration=cfg_value(raw, "atc_id"), airline=cfg_value(raw, "icao_airline"),
+                    package=pkg, path=d, thumbnail=_thumb(d),
+                    variant=tag if tag in VARIANT_LABEL else "",
+                    builtin=ships_aircraft))
+            # legacy liveries: <name>/aircraft.cfg with [VARIATION] base_container
+            cfg = _ci(acdir, "aircraft.cfg")
+            raw = read_text(cfg) if cfg else ""
+            base = cfg_value(raw, "base_container")
+            if base:
+                target = base.replace("/", "\\").split("\\")[-1]
+                tex = cfg_value(raw, "texture")
+                tdir = (_ci(acdir, "texture." + tex) if tex else None) or acdir
+                out.append(Livery(
+                    aircraft=target, name=cfg_value(raw, "ui_variation") or cfg_value(raw, "title") or ac,
+                    registration=cfg_value(raw, "atc_id"), airline=cfg_value(raw, "icao_airline"),
+                    package=pkg, path=acdir, thumbnail=_thumb(tdir),
+                    variant=MADDOG_VARIANTS.get(target.upper(), ""), legacy=True, builtin=ships_aircraft))
+    return out
+
+
+def scan_package(pkg_path):
+    """Liveries inside a single package folder."""
+    parent, name = os.path.split(pkg_path.rstrip("/"))
+    return [lv for lv in scan(parent) if lv.package == name]
+
+
+def group_by_aircraft(liveries):
+    groups = {}
+    for lv in liveries:
+        key = MADDOG_AIRCRAFT if lv.is_maddog else lv.aircraft
+        groups.setdefault(key, []).append(lv)
+    return dict(sorted(groups.items(), key=lambda kv: pretty_aircraft(kv[0]).lower()))
+
+
+# ---------------------------------------------------------------- layout / manifest
+
+def write_layout(pkg):
+    content = []
+    for d, _, files in os.walk(pkg):
+        for f in files:
+            full = os.path.join(d, f)
+            rel = os.path.relpath(full, pkg).replace(os.sep, "/")
+            if rel in ("layout.json", "manifest.json"):
+                continue
+            st = os.stat(full)
+            content.append({"path": rel, "size": st.st_size,
+                            "date": int((st.st_mtime + 11644473600) * 10_000_000)})
+    content.sort(key=lambda e: e["path"])
+    with open(os.path.join(pkg, "layout.json"), "w") as fh:
+        json.dump({"content": content}, fh, indent=2)
+    total = sum(e["size"] for e in content)
+    mf = os.path.join(pkg, "manifest.json")
+    m = read_json(mf)
+    if isinstance(m, dict) and "total_package_size" in m:
+        m["total_package_size"] = f"{total:020d}"
+        with open(mf, "w") as fh:
+            json.dump(m, fh, indent=2)
+    return total
+
+
+def layout_problems(pkg):
+    """Paths in layout.json that are missing or the wrong size, plus files it doesn't list."""
+    lay = read_json(os.path.join(pkg, "layout.json"))
+    if not isinstance(lay, dict) or "content" not in lay:
+        return ["layout.json missing or unreadable"]
+    listed = {}
+    for e in lay["content"]:
+        listed[e.get("path", "").replace("\\", "/")] = e.get("size")
+    problems = []
+    for rel, size in listed.items():
+        full = os.path.join(pkg, rel)
+        if not os.path.isfile(full):
+            problems.append(f"missing: {rel}")
+        elif os.path.getsize(full) != size:
+            problems.append(f"size differs: {rel}")
+    for d, _, files in os.walk(pkg):
+        for f in files:
+            rel = os.path.relpath(os.path.join(d, f), pkg).replace(os.sep, "/")
+            if rel not in ("layout.json", "manifest.json") and rel not in listed:
+                problems.append(f"not listed: {rel}")
+    return problems
+
+
+def write_manifest(pkg, title, creator, manufacturer="McDonnell Douglas"):
+    m = {"dependencies": [], "content_type": "LIVERY", "title": title, "manufacturer": manufacturer,
+         "creator": creator, "package_version": "0.1.0", "minimum_game_version": "1.7.35",
+         "export_type": "Community", "builder": "Microsoft Flight Simulator 2024",
+         "package_order_hint": "CUSTOM_SIMOBJECTS",
+         "release_notes": {"neutral": {"LastUpdate": "", "OlderHistory": ""}},
+         "total_package_size": "0" * 20}
+    with open(os.path.join(pkg, "manifest.json"), "w") as fh:
+        json.dump(m, fh, indent=2)
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "livery"
+
+
+# ---------------------------------------------------------------- extraction
+
+def _extract_tools():
+    tools = []
+    for exe in ("7z", "7za", "7zz", "unrar", "bsdtar"):
+        p = shutil.which(exe)
+        if p:
+            tools.append((exe, p))
+    if shutil.which("flatpak"):
+        tools.append(("peazip", "flatpak"))
+    return tools
+
+
+def extract(archive, dest, log=print):
+    """Extract zip/rar/7z into dest. Nested archives are extracted in place afterwards."""
+    os.makedirs(dest, exist_ok=True)
+    low = archive.lower()
+    if low.endswith(".zip"):
+        with zipfile.ZipFile(archive) as z:
+            for info in z.infolist():
+                name = info.filename.replace("\\", "/")
+                target = os.path.realpath(os.path.join(dest, name))
+                if not target.startswith(os.path.realpath(dest) + os.sep) and target != os.path.realpath(dest):
+                    raise InstallError(f"unsafe path in archive: {info.filename}")
+                if name.endswith("/"):
+                    os.makedirs(target, exist_ok=True)
+                    continue
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with z.open(info) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+    else:
+        last = None
+        for kind, exe in _extract_tools():
+            if kind in ("7z", "7za", "7zz"):
+                cmd = [exe, "x", "-y", f"-o{dest}", archive]
+            elif kind == "unrar":
+                if not low.endswith(".rar"):
+                    continue
+                cmd = [exe, "x", "-o+", "-idq", archive, dest + "/"]
+            elif kind == "bsdtar":
+                cmd = [exe, "-xf", archive, "-C", dest]
+            else:
+                cmd = ["flatpak", "run", f"--filesystem={os.path.dirname(os.path.abspath(archive))}:ro",
+                       f"--filesystem={dest}", "--command=/app/bin/7z", "io.github.peazip.PeaZip",
+                       "x", "-y", f"-o{dest}", archive]
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode == 0:
+                last = None
+                break
+            last = (r.stderr or r.stdout).strip()[-300:]
+        else:
+            raise InstallError("no tool available to open this archive (install 7z or unrar)")
+        if last:
+            raise InstallError(f"could not extract {os.path.basename(archive)}: {last}")
+    # nested archives (e.g. a rar holding the livery zip plus readme files)
+    for d, _, files in os.walk(dest):
+        for f in files:
+            if f.lower().endswith(ARCHIVE_EXT):
+                inner = os.path.join(d, f)
+                log(f"Opening inner archive {f}")
+                extract(inner, os.path.join(d, os.path.splitext(f)[0] + ".__x"), log)
+                os.remove(inner)
+
+
+# ---------------------------------------------------------------- detection
+
+@dataclass
+class Found:
+    kind: str     # "native", "maddog-bare", "maddog-legacy"
+    path: str
+    label: str
+    aircraft: str = ""
+    extra: dict = field(default_factory=dict)
+
+
+def check_safe(root):
+    """Refuse sources carrying executables (apart from the harmless layout generator)."""
+    bad = []
+    for d, _, files in os.walk(root):
+        for f in files:
+            if f.lower() in ALLOWED_JUNK:
+                continue
+            if os.path.splitext(f)[1].lower() in FORBIDDEN_EXT:
+                bad.append(os.path.relpath(os.path.join(d, f), root))
+    if bad:
+        raise InstallError("this download contains programs or scripts, so it was not installed:\n  "
+                           + "\n  ".join(bad[:8]))
+
+
+def detect(root):
+    """Find installable things under an extracted download (or a folder)."""
+    found, claimed = [], []
+
+    def under_claimed(p):
+        return any(p == c or p.startswith(c + os.sep) for c in claimed)
+
+    for d, dirs, files in os.walk(root):
+        dirs.sort()
+        if under_claimed(d):
+            continue
+        lower = {f.lower(): f for f in files}
+        if "manifest.json" in lower and os.path.isdir(os.path.join(d, "SimObjects")) or \
+                ("manifest.json" in lower and "layout.json" in lower):
+            m = read_json(os.path.join(d, lower["manifest.json"])) or {}
+            aircraft = ""
+            legacy_maddog = None
+            for cfg in glob.glob(os.path.join(d, "SimObjects", "Airplanes", "*", "aircraft.cfg")):
+                base = cfg_value(read_text(cfg), "base_container").replace("/", "\\").split("\\")[-1]
+                if base.upper() in MADDOG_VARIANTS:
+                    legacy_maddog = cfg
+                aircraft = aircraft or base
+            native = glob.glob(os.path.join(d, "SimObjects", "Airplanes", "*", "liveries"))
+            if native:
+                aircraft = os.path.basename(os.path.dirname(native[0]))
+            if legacy_maddog and not native:
+                found.append(Found("maddog-legacy", d, m.get("title") or os.path.basename(d), "MaddogX20thNV",
+                                   {"cfg": legacy_maddog}))
+            else:
+                found.append(Found("native", d, m.get("title") or os.path.basename(d), aircraft,
+                                   {"manifest": m}))
+            claimed.append(d)
+            continue
+        if "livery.cfg" in lower and any(x.lower().startswith("texture.") for x in dirs):
+            raw = read_text(os.path.join(d, lower["livery.cfg"]))
+            found.append(Found("maddog-bare", d, cfg_value(raw, "name") or os.path.basename(d), "MaddogX20thNV"))
+            claimed.append(d)
+            continue
+        # a legacy Maddog livery without manifest (rare): aircraft.cfg + texture.X
+        if "aircraft.cfg" in lower:
+            base = cfg_value(read_text(os.path.join(d, lower["aircraft.cfg"])), "base_container")
+            base = base.replace("/", "\\").split("\\")[-1]
+            if base.upper() in MADDOG_VARIANTS:
+                found.append(Found("maddog-legacy", d, os.path.basename(d), "MaddogX20thNV",
+                                   {"cfg": os.path.join(d, lower["aircraft.cfg"])}))
+                claimed.append(d)
+    return found
+
+
+# ---------------------------------------------------------------- install
+
+def _copy_tree(src, dst):
+    def ignore(_d, names):
+        return [n for n in names if n.lower() in ALLOWED_JUNK]
+    shutil.copytree(src, dst, ignore=ignore)
+
+
+def _same_livery_elsewhere(staged, community, name):
+    """Packages (other than `name`) that already hold a livery with the same aircraft + registration."""
+    new = {(lv.aircraft.upper(), lv.registration.upper()) for lv in scan_package(staged)
+           if lv.registration}
+    hits = set()
+    for lv in scan(community):
+        if lv.package != name and not lv.builtin and \
+                (lv.aircraft.upper(), lv.registration.upper()) in new:
+            hits.add(lv.package)
+    return sorted(hits)
+
+
+def _place(staged, community, name, replace, log):
+    dupes = _same_livery_elsewhere(staged, community, name)
+    if dupes:
+        if not replace:
+            shutil.rmtree(staged, ignore_errors=True)
+            raise InstallError("already installed as " + ", ".join(dupes))
+        for d in dupes:
+            log(f"Replacing existing {d}")
+            trash(os.path.join(community, d))
+    final = os.path.join(community, name)
+    if os.path.exists(final):
+        if not replace:
+            shutil.rmtree(staged, ignore_errors=True)
+            raise InstallError(f"already installed as {name}")
+        log(f"Replacing existing {name}")
+        trash(final)
+    shutil.move(staged, final)
+    return final
+
+
+def install_native(found, community, replace, log):
+    name = os.path.basename(found.path.rstrip("/"))
+    if name.endswith(".__x"):
+        name = name[:-4]
+    staged = os.path.join(community, f".mlm-staging-{name}")
+    shutil.rmtree(staged, ignore_errors=True)
+    _copy_tree(found.path, staged)
+    probs = layout_problems(staged)
+    if probs:
+        log(f"Fixing file list ({len(probs)} problem{'s' if len(probs) != 1 else ''} in the author's layout.json)")
+        write_layout(staged)
+    return _place(staged, community, name, replace, log)
+
+
+def _maddog_refs(community):
+    base = maddog_base(community)
+    common_tex = os.path.join(base, "common", "texture")
+    leox = os.path.join(base, "liveries", "lsh", "I-LEOX")
+    ext, inte = set(), set()
+    for g in glob.glob(os.path.join(base, "common", "model", "*.gltf")):
+        j = read_json(g) or {}
+        names = {re.split(r"[\\/]", i.get("uri", ""))[-1].upper() for i in j.get("images", [])}
+        (ext if "exterior" in os.path.basename(g).lower() else inte).update(names)
+    leox_int = set()
+    if os.path.isdir(os.path.join(leox, "texture.interior")):
+        leox_int = {f.upper() for f in os.listdir(os.path.join(leox, "texture.interior"))}
+    return common_tex, leox, ext, inte, leox_int
+
+
+def _find_ref(stem, common_tex, leox):
+    for d in (os.path.join(leox, "texture.exterior"), os.path.join(leox, "texture.interior"), common_tex):
+        p = os.path.join(d, stem)
+        if os.path.exists(p):
+            return p
+    s = stem.upper()
+    role = ("BCW_BUMP.PNG.KTX2" if re.search(r"BUMP|NORM", s) else
+            "BCW_METALLIC.PNG.KTX2" if re.search(r"METALLIC|COMP", s) else "BCW_ALBEDO.PNG.KTX2")
+    return os.path.join(common_tex, role)
+
+
+def _to_png(src, dst):
+    if src.lower().endswith(".png"):
+        shutil.copy(src, dst)
+        return
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        GdkPixbuf.Pixbuf.new_from_file(src).savev(dst, "png", [], [])
+    except Exception:
+        tool = shutil.which("gdk-pixbuf-thumbnailer")
+        if tool:
+            subprocess.run([tool, "-s", "1024", src, dst], check=False)
+
+
+def install_maddog_legacy(found, community, replace, log):
+    if not maddog_installed(community):
+        raise InstallError("the Fly the Maddog X is not installed in this Community folder")
+    cfg = found.extra["cfg"]
+    raw = read_text(cfg)
+    base = cfg_value(raw, "base_container").replace("/", "\\").split("\\")[-1].upper()
+    tag = MADDOG_VARIANTS[base]
+    reg = cfg_value(raw, "atc_id") or os.path.basename(os.path.dirname(cfg))
+    tdir = os.path.join(os.path.dirname(cfg), "texture." + cfg_value(raw, "texture"))
+    if not os.path.isdir(tdir):
+        cands = [p for p in glob.glob(os.path.join(os.path.dirname(cfg), "texture.*")) if os.path.isdir(p)]
+        if not cands:
+            raise InstallError("no texture folder found in this livery")
+        tdir = cands[0]
+    variation = cfg_value(raw, "ui_variation") or reg
+    airline = cfg_value(raw, "icao_airline") or cfg_value(raw, "atc_parking_codes").split(",")[0]
+    author = cfg_value(raw, "ui_createdby") or "community"
+    creator = slug(author if author.upper() != "LSH" else "community")
+    pkg_name = f"{creator}-maddogx-livery-{slug(reg)}"
+    staged = os.path.join(community, f".mlm-staging-{pkg_name}")
+    shutil.rmtree(staged, ignore_errors=True)
+    liv = os.path.join(staged, "SimObjects", "Airplanes", MADDOG_AIRCRAFT, "liveries", creator, reg)
+    for sub in ("texture.exterior", "texture.interior", "thumbnail"):
+        os.makedirs(os.path.join(liv, sub), exist_ok=True)
+    common_tex, leox, ext, inte, leox_int = _maddog_refs(community)
+    donors = ktx.collect_donor_dfds(common_tex)
+    log(f"Converting {variation} ({reg}, {VARIANT_LABEL[tag]}) to the MSFS 2024 format")
+    try:
+        for f in sorted(os.listdir(tdir)):
+            if not f.upper().endswith(".DDS"):
+                continue
+            stem = f.upper()[:-4] + ".KTX2"
+            targets = []
+            if stem in ext:
+                targets.append("texture.exterior")
+            if (stem in inte and stem not in ext) or stem in leox_int:
+                targets.append("texture.interior")
+            if not targets:
+                log(f"  skipped {f} (not used by the 2024 Maddog)")
+                continue
+            ref = _find_ref(stem, common_tex, leox)
+            for t in targets:
+                vk, w, h, mips = ktx.dds_to_ktx2(os.path.join(tdir, f), ref, os.path.join(liv, t, stem), donors)
+            log(f"  {stem.replace('.PNG.KTX2', '')}  {w}×{h}")
+        thumbs = {f.lower(): os.path.join(tdir, f) for f in os.listdir(tdir) if f.lower().startswith("thumbnail")}
+        src = thumbs.get("thumbnail.png") or thumbs.get("thumbnail.jpg") or thumbs.get("thumbnail_small.jpg")
+        if src:
+            for name in ("thumbnail.png", "thumbnail_side.png", "thumbnail_button.png"):
+                _to_png(thumbs.get(name) or src, os.path.join(liv, "thumbnail", name))
+        for sub in ("texture.exterior", "texture.interior", "thumbnail"):
+            p = os.path.join(liv, sub)
+            if not os.listdir(p):
+                os.rmdir(p)
+        with open(os.path.join(liv, "livery.cfg"), "w") as fh:
+            fh.write(f'[VERSION]\nmajor =1\nminor =0\n\n[GENERAL]\nname="{variation}"\n\n'
+                     f'[Selection]\nrequired_tags="{tag}"\n\n[FLTSIM.0]\natc_id="{reg}"\n'
+                     f'icao_airline="{airline}"\natc_parking_types="{cfg_value(raw, "atc_parking_types") or "GATE"}"\n'
+                     f'atc_parking_codes="{cfg_value(raw, "atc_parking_codes")}"\n')
+        _aircraft_image(found, staged, reg)
+        write_manifest(staged, f"Fly the Maddog X - {variation}", author)
+        write_layout(staged)
+    except Exception:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise
+    return _place(staged, community, pkg_name, replace, log)
+
+
+def _aircraft_image(found, staged, reg):
+    """Load Manager files many authors ship next to the livery: <REG>.png (picture) and
+    <REG>.mda (aircraft profile). They belong in the package's Aircrafts folder."""
+    top = found.extra.get("root") or os.path.dirname(found.path)
+    seen = set()
+    dirs = [found.path, os.path.dirname(found.path)]
+    for d, _, _ in os.walk(top):
+        dirs.append(d)
+    for d in dirs:
+        for cand in glob.glob(os.path.join(d, "*")):
+            stem, ext = os.path.splitext(os.path.basename(cand))
+            ext = ext.lower()
+            if ext in (".png", ".mda") and stem.upper() == reg.upper() and ext not in seen \
+                    and os.path.isfile(cand):
+                os.makedirs(os.path.join(staged, "Aircrafts"), exist_ok=True)
+                shutil.copy(cand, os.path.join(staged, "Aircrafts", f"{reg}{ext}"))
+                seen.add(ext)
+
+
+def install_maddog_bare(found, community, replace, log):
+    if not maddog_installed(community):
+        raise InstallError("the Fly the Maddog X is not installed in this Community folder")
+    raw = read_text(os.path.join(found.path, "livery.cfg"))
+    reg = cfg_value(raw, "atc_id") or os.path.basename(found.path)
+    pkg_name = f"community-maddogx-livery-{slug(reg)}"
+    staged = os.path.join(community, f".mlm-staging-{pkg_name}")
+    shutil.rmtree(staged, ignore_errors=True)
+    liv = os.path.join(staged, "SimObjects", "Airplanes", MADDOG_AIRCRAFT, "liveries", "community", reg)
+    log(f"Packaging {found.label} ({reg})")
+    _copy_tree(found.path, liv)
+    _aircraft_image(found, staged, reg)
+    write_manifest(staged, f"Fly the Maddog X - {found.label}", "community")
+    write_layout(staged)
+    return _place(staged, community, pkg_name, replace, log)
+
+
+def install(source, community=None, replace=False, log=print):
+    """Install every livery found in a download (archive or folder). Returns installed package paths."""
+    community = community or community_path()
+    if not os.path.isdir(community):
+        raise InstallError(f"Community folder not found: {community}")
+    os.makedirs(CACHE_HOME, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="work-", dir=CACHE_HOME)
+    try:
+        if os.path.isdir(source):
+            root = source
+        elif source.lower().endswith(ARCHIVE_EXT):
+            log(f"Opening {os.path.basename(source)}")
+            root = os.path.join(work, "src")
+            extract(source, root, log)
+        else:
+            raise InstallError("drop a .zip, .rar or .7z download, or a livery folder")
+        check_safe(root)
+        found = detect(root)
+        if not found:
+            raise InstallError("no livery or package was found in this download")
+        _report_leftovers(root, found, log)
+        installed = []
+        for f in found:
+            f.extra.setdefault("root", root)
+            if f.kind == "native":
+                log(f"Installing {f.label}")
+                installed.append(install_native(f, community, replace, log))
+            elif f.kind == "maddog-bare":
+                installed.append(install_maddog_bare(f, community, replace, log))
+            else:
+                installed.append(install_maddog_legacy(f, community, replace, log))
+        return installed
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def convert_installed(livery, community=None, log=print):
+    """Convert an already-installed legacy Maddog livery package, then retire the old one."""
+    community = community or community_path()
+    pkg = os.path.join(community, livery.package)
+    f = Found("maddog-legacy", pkg, livery.name, "MaddogX20thNV", {"cfg": os.path.join(livery.path, "aircraft.cfg")})
+    new = install_maddog_legacy(f, community, True, log)
+    trash(pkg)
+    log(f"Old 2020-style package {livery.package} moved to the trash")
+    return new
+
+
+# ---------------------------------------------------------------- remove
+
+def trash(path):
+    """Move to the desktop trash so it can be restored. Never deletes outright."""
+    try:
+        import gi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio
+        Gio.File.new_for_path(path).trash(None)  # uses the trash portal when sandboxed
+        if not os.path.exists(path):
+            return
+    except Exception:
+        pass
+    for cmd in (["gio", "trash", path], ["kioclient", "move", path, "trash:/"]):
+        if shutil.which(cmd[0]):
+            if subprocess.run(cmd, capture_output=True).returncode == 0 and not os.path.exists(path):
+                return
+    raise InstallError(f"couldn't move {os.path.basename(path)} to the trash, so nothing was removed")
+
+
+def remove(livery, community=None):
+    """Remove a livery (to the trash). Its whole package goes if the package holds nothing else."""
+    community = community or community_path()
+    if livery.builtin:
+        raise InstallError("this livery comes with the aircraft itself and can't be removed on its own")
+    pkg = os.path.join(community, livery.package)
+    others = [lv for lv in scan(community) if lv.package == livery.package and lv.path != livery.path]
+    if not others:
+        trash(pkg)
+        return pkg
+    trash(livery.path)
+    write_layout(pkg)
+    return livery.path
+
+
+def _report_leftovers(root, found, log):
+    """Say which parts of a download weren't installed (e.g. optional core-file patches)."""
+    claimed = [f.path for f in found]
+    skipped = {}
+    for d, _, files in os.walk(root):
+        if any(d == c or d.startswith(c + os.sep) for c in claimed):
+            continue
+        for f in files:
+            if os.path.splitext(f)[1].lower() in (".txt", ".pdf", ".md", ".url", ".jpg", ".jpeg", ".png", ".rtf", ".htm", ".html"):
+                continue
+            top = os.path.relpath(d, root).split(os.sep)[0]
+            skipped[top] = skipped.get(top, 0) + 1
+    for top, n in sorted(skipped.items()):
+        log(f"  not installed: {top} ({n} file{'s' if n != 1 else ''}, not a Community package)")
+
+
+# ---------------------------------------------------------------- add-ons (any Community package)
+
+CATEGORY_ORDER = ["Aircraft", "Liveries", "Scenery", "Utilities & Mods"]
+
+
+@dataclass
+class Package:
+    name: str           # folder name
+    path: str
+    enabled: bool
+    title: str
+    creator: str
+    version: str
+    content_type: str
+    category: str
+    size: int
+    liveries: int = 0
+    thumbnail: str = ""
+
+
+def disabled_path(community=None):
+    """Holding folder for disabled packages: next to Community, so MSFS doesn't load it."""
+    community = community or community_path()
+    return os.path.join(os.path.dirname(community.rstrip("/")), "Community-disabled")
+
+
+def _layout_size(pkg):
+    lay = read_json(os.path.join(pkg, "layout.json"))
+    if isinstance(lay, dict) and isinstance(lay.get("content"), list):
+        return sum(int(e.get("size") or 0) for e in lay["content"])
+    total = 0
+    for d, _, files in os.walk(pkg):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(d, f))
+            except OSError:
+                pass
+    return total
+
+
+def _category(pkg, manifest):
+    ctype = str(manifest.get("content_type", "")).upper()
+    airplanes = _ci(pkg, "SimObjects", "Airplanes")
+    ships_aircraft = bool(airplanes) and _is_aircraft_package(airplanes)
+    if ships_aircraft:
+        return "Aircraft"
+    if ctype == "LIVERY" or (airplanes and os.listdir(airplanes)):
+        return "Liveries"
+    if ctype in ("SCENERY", "AIRPORT") or _ci(pkg, "scenery") and not _ci(pkg, "html_ui"):
+        return "Scenery"
+    return "Utilities & Mods"
+
+
+def _package_thumb(pkg, name):
+    ci = _ci(pkg, "ContentInfo")
+    if ci:
+        for cand in glob.glob(os.path.join(ci, "*", "*")):
+            if os.path.basename(cand).lower() in ("thumbnail.jpg", "thumbnail.png"):
+                return cand
+    return ""
+
+
+def scan_packages(community=None):
+    community = community or community_path()
+    out = []
+    livery_counts, livery_thumbs = {}, {}
+    for folder in (community, disabled_path(community)):
+        for lv in scan(folder):
+            livery_counts[lv.package] = livery_counts.get(lv.package, 0) + 1
+            if lv.thumbnail:
+                livery_thumbs.setdefault(lv.package, lv.thumbnail)
+    for folder, enabled in ((community, True), (disabled_path(community), False)):
+        try:
+            names = sorted(os.listdir(folder), key=str.lower)
+        except OSError:
+            continue
+        for name in names:
+            pkg = os.path.join(folder, name)
+            if name.startswith(".") or not os.path.isdir(pkg):
+                continue
+            m = read_json(os.path.join(pkg, "manifest.json"))
+            if not isinstance(m, dict):
+                continue  # not a package (stray folder)
+            cat = _category(pkg, m)
+            if cat == "Liveries" and not livery_counts.get(name):
+                cat = "Utilities & Mods"   # texture/engine mods that only override files
+            out.append(Package(
+                name=name, path=pkg, enabled=enabled,
+                title=str(m.get("title") or name).translate(_INVISIBLE).strip(),
+                creator=str(m.get("creator") or "").strip(), version=str(m.get("package_version") or ""),
+                content_type=str(m.get("content_type") or ""), category=cat,
+                size=_layout_size(pkg), liveries=livery_counts.get(name, 0),
+                thumbnail=_package_thumb(pkg, name) or livery_thumbs.get(name, "")))
+    return out
+
+
+def set_enabled(pkg, enabled, community=None):
+    """Enable/disable a package by moving it between Community and the holding folder."""
+    community = community or community_path()
+    dest_dir = community if enabled else disabled_path(community)
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = os.path.join(dest_dir, pkg.name)
+    if os.path.exists(dest):
+        raise InstallError(f"a package named {pkg.name} is already {'enabled' if enabled else 'disabled'}")
+    os.rename(pkg.path, dest)
+    return dest
+
+
+def remove_package(pkg):
+    trash(pkg.path)
+    return pkg.path
+
+
+def human_size(n):
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1024

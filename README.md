@@ -1,0 +1,107 @@
+# MSFS 24 Mod Manager
+
+> **Early build (v0.1, before 1.0).** It works on the developer's own setup, but it hasn't
+> been tested widely yet. Expect rough edges, keep copies of downloads you care about, and
+> please [report problems](../../issues). Things may change before 1.0.
+
+A Linux desktop app for installing and managing **Microsoft Flight Simulator 2024**
+liveries and add-ons when the sim runs through Steam and Proton.
+
+Drop a downloaded `.zip`, `.rar` or `.7z` on the window. The app finds the package inside,
+checks it, fixes its file list if the author's is wrong and puts it in your Community folder.
+
+- **Maddog X** tab: a card grid of Fly the Maddog X liveries, filtered by MD-82, MD-83 or MD-88.
+  This replaces the aircraft's own livery manager, which doesn't run under Proton.
+- **All Liveries** tab: every livery in Community, with a tab for each aircraft.
+- **Add-ons** tab: every Community package by category (Aircraft, Liveries, Scenery,
+  Utilities & Mods), with search, an on/off switch and a remove button.
+
+It's written from scratch around the public MSFS package formats. It doesn't include or
+change any aircraft developer's files or software.
+
+## Install
+
+### Flatpak (any distro, Steam Deck)
+
+Build and install from this folder (needs `flatpak-builder`, or the
+`org.flatpak.Builder` Flatpak):
+
+```bash
+flatpak-builder --user --install --install-deps-from=flathub --force-clean build-dir io.github.JonathanClark_AGASD.MSFSModManager.yml
+```
+
+### From source
+
+Needs Python 3.10+, PyGObject, GTK 4 and libadwaita 1.7 or newer (Fedora 42+, Arch,
+Bazzite, Ubuntu 25.10+), plus `7z` or `unrar` for `.rar` and `.7z` files.
+
+```bash
+./msfs-mod-manager
+```
+
+## Where it looks for the sim
+
+The app finds the Steam version of MSFS 2024 in any Steam library: native or Flatpak Steam,
+on your home drive or another drive. It reads the sim's own setting for where packages
+live, so a moved Community folder is found too.
+
+If it can't find the sim, it asks you to pick the Community folder. You can change it any
+time in **Menu → Preferences**. Start the sim once first so it creates the folder.
+
+The Flatpak can see Steam's usual folders and drives under `/run/media`, `/media` and
+`/mnt`. If your Community folder is somewhere else, give it access first:
+
+```bash
+flatpak override --user --filesystem=/path/to/your/Community/.. io.github.JonathanClark_AGASD.MSFSModManager
+```
+
+## What an install does
+
+| Download contains | What happens |
+|---|---|
+| A complete package (`manifest.json`), any aircraft or add-on | Copied in. `layout.json` is rebuilt if it doesn't match the files. A bundled `MSFSLayoutGenerator.exe` is left out. |
+| A bare Maddog X livery (`livery.cfg` and `texture.*`, made for the Maddog's own manager) | Wrapped into a package, with the Load Manager picture and file put where the aircraft expects them. |
+| An MSFS 2020-style Maddog X livery (DDS textures) | Converted to the 2024 format. The textures are rewrapped as KTX2 without re-encoding, so there's no quality loss. |
+
+- **Safety:** downloads that contain programs (`.exe`, `.dll`, `.bat`, scripts and so on) are
+  refused. JavaScript inside a package is allowed, since MSFS runs it in the sim's own UI.
+  Archive entries that would land outside the target folder are refused.
+- **Leftovers:** parts of a download that aren't Community packages, such as optional
+  core-file patches, are listed as not installed.
+- **Replacing:** installing a livery that's already present asks before replacing it.
+- **Removing:** anything removed goes to your desktop trash, so it can be restored.
+  Liveries that ship with an aircraft are marked *Included* and can't be removed on their own.
+- **Switching off:** an add-on that's switched off moves to `Community-disabled`, next to
+  Community, where MSFS doesn't load it. Switching it back on moves it back.
+- **After changes:** restart MSFS so it picks them up.
+
+Add-ons that come as Windows installers (`.exe`) aren't handled. Install those the way
+their developer describes.
+
+## Command line
+
+```bash
+msfs-mod-manager list                           # list installed liveries
+msfs-mod-manager install FILE... [--replace]    # install without opening the window
+msfs-mod-manager FILE...                        # open the app and install these
+```
+
+## Development
+
+- `msfsmodmanager/core.py`: finding the sim, scanning, detecting, installing, removing.
+- `msfsmodmanager/ktx.py`: DDS to KTX2 rewrap.
+- `msfsmodmanager/app.py`: the GTK4/libadwaita interface.
+- `msfs-mod-manager`: the launcher and command line.
+
+Run the tests with `python3 -m unittest discover -s tests`. They need no sim install.
+
+Bug reports and pull requests are welcome. For a livery that installs wrongly, include a
+link to the download.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Some interface icons come from GNOME's Adwaita icon theme
+(CC BY-SA 3.0), see [data/icons/CREDITS.md](data/icons/CREDITS.md).
+
+Microsoft Flight Simulator is a trademark of Microsoft. Fly the Maddog X is a product of
+Leonardo Software House. This project isn't affiliated with either.

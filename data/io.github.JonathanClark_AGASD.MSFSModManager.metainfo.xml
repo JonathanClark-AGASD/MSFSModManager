@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.JonathanClark_AGASD.MSFSModManager</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>MSFS 24 Mod Manager</name>
+  <summary>Install and manage Flight Simulator 2024 liveries and add-ons</summary>
+  <description>
+    <p>
+      Install and manage Microsoft Flight Simulator 2024 liveries and add-ons on Linux,
+      for the Steam version running through Proton.
+    </p>
+    <ul>
+      <li>Drop a .zip, .rar or .7z download on the window to install it</li>
+      <li>Browse liveries by aircraft, with a card grid for the Fly the Maddog X</li>
+      <li>Convert older Maddog X liveries to the 2024 format without losing quality</li>
+      <li>Switch add-ons off and on, or move them to the trash</li>
+      <li>Downloads that contain Windows programs are refused</li>
+    </ul>
+    <p>
+      This is an early build, before version 1.0. It hasn't been tested widely yet, so expect
+      rough edges and please report problems.
+    </p>
+    <p>Not affiliated with Microsoft or Leonardo Software House.</p>
+  </description>
+  <launchable type="desktop-id">io.github.JonathanClark_AGASD.MSFSModManager.desktop</launchable>
+  <developer id="io.github.jonathanclark_agasd">
+    <name>JonathanClark-AGASD</name>
+  </developer>
+  <url type="homepage">https://github.com/JonathanClark-AGASD/MSFSModManager</url>
+  <url type="bugtracker">https://github.com/JonathanClark-AGASD/MSFSModManager/issues</url>
+  <url type="vcs-browser">https://github.com/JonathanClark-AGASD/MSFSModManager</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Fly the Maddog X liveries, filtered by variant</caption>
+      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.1.0/data/screenshots/maddog.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Every installed livery, by aircraft</caption>
+      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.1.0/data/screenshots/all.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Add-ons by category, with on/off switches</caption>
+      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.1.0/data/screenshots/addons.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#a8d5b5</color>
+    <color type="primary" scheme_preference="dark">#1f4d33</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <categories>
+    <category>Game</category>
+    <category>Simulation</category>
+  </categories>
+  <releases>
+    <release version="0.1.0" date="2026-12-13" type="stable">
+      <description><p>First public early build. Expect rough edges.</p></description>
+    </release>
+  </releases>
+</component>

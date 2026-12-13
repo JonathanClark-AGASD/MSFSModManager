@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2fb57a"/>
+      <stop offset="1" stop-color="#11674a"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#sky)"/>
+  <g fill="#ffffff">
+    <!-- fuselage -->
+    <path d="M128 26 C136 26 140 40 140 58 L140 196 C140 206 134 214 128 222 C122 214 116 206 116 196 L116 58 C116 40 120 26 128 26 Z"/>
+    <!-- swept main wings -->
+    <path d="M116 100 L28 150 L28 162 L116 136 Z"/>
+    <path d="M140 100 L228 150 L228 162 L140 136 Z"/>
+    <!-- T-tail horizontal stabiliser -->
+    <path d="M122 198 L84 220 L84 228 L128 216 L172 228 L172 220 L134 198 Z"/>
+  </g>
+  <!-- rear-mounted engines (MD-80 signature) -->
+  <g fill="#ffffff" stroke="#11674a" stroke-width="3">
+    <rect x="96" y="156" width="16" height="38" rx="8"/>
+    <rect x="144" y="156" width="16" height="38" rx="8"/>
+  </g>
+  <!-- cockpit windows -->
+  <path d="M121 46 Q128 38 135 46 L135 52 Q128 47 121 52 Z" fill="#11674a"/>
+</svg>

@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""MSFS 24 Mod Manager: liveries and add-ons for MSFS 2024 on Linux.
+
+  msfs-mod-manager                 open the app
+  msfs-mod-manager FILE...         open the app and install these downloads
+  msfs-mod-manager list            list installed liveries
+  msfs-mod-manager install FILE... install from the command line
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+
+def cli(argv):
+    from msfsmodmanager import core
+    cmd = argv[1]
+    if cmd == "list":
+        for ac, items in core.group_by_aircraft(core.scan()).items():
+            print(f"\n{core.pretty_aircraft(ac)}")
+            for lv in sorted(items, key=lambda x: x.name.lower()):
+                tags = [t for t, on in ((core.VARIANT_LABEL.get(lv.variant, ""), lv.is_maddog and lv.variant),
+                                        ("included", lv.builtin), ("2020 format", lv.is_maddog and lv.legacy)) if on]
+                print(f"  {lv.name:40s} {lv.registration:10s} {lv.package}" + (f"  [{', '.join(tags)}]" if tags else ""))
+        return 0
+    if cmd == "install":
+        replace = "--replace" in argv
+        rc = 0
+        for src in [a for a in argv[2:] if a != "--replace"]:
+            try:
+                for p in core.install(src, replace=replace):
+                    print(f"installed: {os.path.basename(p)}")
+            except core.InstallError as e:
+                print(f"{os.path.basename(src)}: {e}", file=sys.stderr)
+                rc = 1
+        return rc
+    return None
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in ("list", "install"):
+        sys.exit(cli(sys.argv))
+    from msfsmodmanager.app import main
+    sys.exit(main())

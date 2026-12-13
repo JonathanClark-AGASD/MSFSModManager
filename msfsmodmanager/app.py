@@ -2106,7 +2106,10 @@ class HelpDialog(Adw.Dialog):
                 self.pages.append((name, False, lambda n=name, b=blocks: self._page(n, b)))
                 continue
             head = blocks[:subs[0]]
-            self.pages.append((name, False, lambda n=name, b=head: self._page(n, b)))
+            first = len(self.pages) + 1
+            labels = [html.unescape(re.sub(r"<[^>]+>", "", blocks[a][1])) for a in subs]
+            self.pages.append((name, False, lambda n=name, b=head, f=first, ls=labels:
+                               self._page(n, b, [(f + k, x) for k, x in enumerate(ls)])))
             for a, z in zip(subs, subs[1:] + [len(blocks)]):
                 label = re.sub(r"<[^>]+>", "", blocks[a][1])
                 label = html.unescape(label)
@@ -2118,7 +2121,9 @@ class HelpDialog(Adw.Dialog):
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.listbox.add_css_class("navigation-sidebar")
         for label, sub, _ in self.pages:
-            lab = Gtk.Label(label=label, xalign=0, wrap=True)
+            lab = Gtk.Label(label=label, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                            width_chars=22 if sub else 24, max_width_chars=22 if sub else 24,
+                            margin_top=3, margin_bottom=3)
             if sub:
                 lab.add_css_class("help-sub")
                 lab.add_css_class("dim-label")
@@ -2155,8 +2160,12 @@ class HelpDialog(Adw.Dialog):
 
     def _code(self, text):
         frame = Gtk.Box(spacing=6, css_classes=["card"])
-        lab = Gtk.Label(label=text, xalign=0, selectable=True, wrap=True, hexpand=True,
-                        wrap_mode=Pango.WrapMode.CHAR, css_classes=["help-code"])
+        shown = re.sub(r"([/\\])", "\\1\u200b", text)    # let long paths wrap after a folder name
+        lab = Gtk.Label(label=shown, xalign=0, selectable=True, wrap=True, hexpand=True,
+                        wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["help-code"])
+        attrs = Pango.AttrList()
+        attrs.insert(Pango.attr_insert_hyphens_new(False))
+        lab.set_attributes(attrs)
         frame.append(lab)
         copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy", valign=Gtk.Align.START,
                           margin_top=6, margin_end=6, css_classes=["flat"])
@@ -2164,9 +2173,20 @@ class HelpDialog(Adw.Dialog):
         frame.append(copy)
         return frame
 
-    def _page(self, title, blocks):
+    def _page(self, title, blocks, contents=()):
         box = self._box()
         box.append(self._label(GLib.markup_escape_text(title), "title-2"))
+        if contents:                        # a section split into pages: what's in it
+            if not blocks:
+                box.append(self._label("Pick the kind of add-on you're installing:"))
+            lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"], margin_top=6)
+            for index, label in contents:
+                row = Adw.ActionRow(title=GLib.markup_escape_text(label), activatable=True)
+                row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+                row.connect("activated", lambda _r, i=index: self.listbox.select_row(
+                    self.listbox.get_row_at_index(i)))
+                lb.append(row)
+            box.append(lb)
         for kind, val in blocks:
             if kind == "h":
                 box.append(self._label(val, "title-4"))

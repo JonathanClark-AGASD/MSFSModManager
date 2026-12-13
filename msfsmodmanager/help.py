@@ -1,8 +1,8 @@
 """The in-app Help: the manual-install guide (data/help/*.md) split into pages.
 
 Only the small piece of Markdown the guide uses is understood: headings, paragraphs, bullet and
-numbered lists (with indented continuation lines), fenced code blocks, `code`, **bold** and
-[links](https://…).
+numbered lists (with indented continuation lines), fenced code blocks, `code`, **bold**, *italic*
+and [links](https://…).
 """
 import html
 import os
@@ -15,12 +15,15 @@ GUIDE = os.path.join(HELP_DIR, "manual-install.md")
 def inline(text):
     """Markdown inline → Pango markup."""
     out, pos = [], 0
-    for m in re.finditer(r"`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?://[^)\s]+)\)", text):
+    for m in re.finditer(r"`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?://[^)\s]+)\)"
+                         r"|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])", text):
         out.append(html.escape(text[pos:m.start()], quote=False))
         if m.group(1) is not None:
             out.append(f"<tt>{html.escape(m.group(1), quote=False)}</tt>")
         elif m.group(2) is not None:
             out.append(f"<b>{html.escape(m.group(2), quote=False)}</b>")
+        elif m.group(5) is not None:
+            out.append(f"<i>{html.escape(m.group(5), quote=False)}</i>")
         else:
             out.append(f'<a href="{html.escape(m.group(4))}">{html.escape(m.group(3), quote=False)}</a>')
         pos = m.end()

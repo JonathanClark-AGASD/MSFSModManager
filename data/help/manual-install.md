@@ -61,9 +61,11 @@ and the `aircraft.cfg` has `[FLTSIM.0]` and a `base_container` line pointing at 
 
 - These usually still work in MSFS 2024 for aircraft that are themselves in the 2020 format:
   copy the package folder into Community.
-- **Fly the Maddog X:** its 2024 version only loads liveries in the 2024 format. 2020-format
-  Maddog liveries need converting (folder layout, `livery.cfg`, thumbnails). MSFS 24 Mod Manager
-  does this when you install or with the **Convert** banner; by hand, follow Leonardo's livery
+- **Aircraft in the 2024 format** (Fly the Maddog X, the Tu-154M and others) only load liveries in
+  the 2024 format. 2020-format liveries for them need converting (folder layout, `livery.cfg`,
+  KTX2 textures, thumbnails). MSFS 24 Mod Manager offers **Convert (Beta)** for these and keeps the
+  original so you can revert; by hand, follow the aircraft maker's livery guide. For the Maddog,
+  that's Leonardo's livery
   documentation for the 2024 version.
 
 ### Liveries without a `layout.json`
@@ -123,8 +125,8 @@ protontricks-launch --appid 2537590 ~/Downloads/Setup.exe
 - Close MSFS first.
 - Only run installers you trust: they can change anything in the sim's Windows prefix.
 
-MSFS 24 Mod Manager's **Run Windows Installer…** does the same thing (and picks protontricks or the
-sim's Proton for you).
+MSFS 24 Mod Manager does the same thing from the arrow next to **Install…** → **Run Windows
+Installer…** (and picks protontricks or the sim's Proton for you).
 
 ### Add-ons with a companion program
 
@@ -135,6 +137,8 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
   and the sim starts them with itself. That usually works under Proton too.
 - Otherwise, start them yourself after the sim is running:
   `protontricks-launch --appid 2537590 "<path to the program>.exe"`.
+- MSFS 24 Mod Manager shows that list under **Add-ons → Side Programs**: switch programs on or
+  off, add one, or **Launch** it right away.
 
 ## 4. Switching off and removing
 

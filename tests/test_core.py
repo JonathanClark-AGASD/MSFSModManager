@@ -759,5 +759,23 @@ class PictureTests(unittest.TestCase):
             self.pictures.apply(lv, lv.thumbnail)
 
 
+
+class HelpTests(unittest.TestCase):
+    def test_inline_markdown(self):
+        from msfsmodmanager import help as helpdoc
+        self.assertEqual(helpdoc.inline("runs *alongside* it, 2*3*4, **b**, `a*b*c` <x>"),
+                         "runs <i>alongside</i> it, 2*3*4, <b>b</b>, <tt>a*b*c</tt> &lt;x&gt;")
+
+    def test_guide_has_no_leftover_markdown(self):
+        import re
+        from msfsmodmanager import help as helpdoc
+        _title, intro, sections = helpdoc.load()
+        blocks = intro + [b for _n, bl in sections for b in bl]
+        for kind, val in blocks:
+            if kind == "code":
+                continue
+            text = re.sub(r"<tt>.*?</tt>", "", val[1] if kind == "li" else val)
+            self.assertNotRegex(text, r"\*|`|\]\(", text)
+
 if __name__ == "__main__":
     unittest.main()

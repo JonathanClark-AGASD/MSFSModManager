@@ -82,7 +82,7 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   to the Maddog X).
 - Hooks (env vars, add before `timeout`): `MLM_SEARCH=<text>`, `MLM_JUMP=<package>` (jump from
   Storage), `MLM_HELP=<page index>`, `MLM_AIRCRAFT=<folder>` (Liveries menu entry),
-  `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts`,
+  `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
   `MLM_PREFS=1`, `MLM_ADD_PROGRAM=1`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,

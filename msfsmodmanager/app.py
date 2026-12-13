@@ -1415,6 +1415,8 @@ class Window(Adw.ApplicationWindow):
         if self.store_items:
             entries.append({"key": "Store", "label": "MSFS Store", "count": len(self.store_items),
                             "icon": "mlm-package-x-generic-symbolic"})
+        entries.append({"key": "Health", "label": "Health Check", "icon": "mlm-health-symbolic",
+                        "tooltip": "Look for the usual reasons an add-on doesn't show up in the sim"})
         if self.addon_filter not in {e["key"] for e in entries}:
             self.addon_filter = "all"
         self.addon_list = self._side_menu(self.addon_bar, entries, self.addon_filter, self._on_addon_cat)
@@ -1454,6 +1456,7 @@ class Window(Adw.ApplicationWindow):
                 grp.rows.append(row)
             self.addon_box.append(grp)
             self._addon_groups.append(grp)
+        self._health_group()
         self._apply_addon_filter()
 
     def _programs_group(self):
@@ -1645,7 +1648,7 @@ class Window(Adw.ApplicationWindow):
                 any_visible |= hit
             if not grp.rows:            # a heading-only group (the Conflicts intro)
                 any_visible = True
-            shown_in = (grp.category,) if grp.category == "Conflicts" else ("all", grp.category)
+            shown_in = (grp.category,) if grp.category in ("Conflicts", "Health") else ("all", grp.category)
             grp.set_visible(any_visible and self.addon_filter in shown_in)
         banner = getattr(self, "conflict_banner", None)
         if banner is not None:
@@ -1796,6 +1799,128 @@ class Window(Adw.ApplicationWindow):
             body = "This removes the aircraft itself: " + body + \
                    ". To stop loading it without removing it, switch it off instead."
         self._confirm_removal(f"Remove {p.title}?", body, lambda: core.remove_package(p))
+
+    # ---------------- health check
+
+    HEALTH_ICONS = {"nested": "mlm-go-jump-symbolic", "layout": "mlm-list-symbolic",
+                    "no-aircraft": "mlm-airplane-symbolic", "aircraft-off": "mlm-airplane-symbolic",
+                    "empty": "mlm-package-x-generic-symbolic", "not-package": "mlm-package-x-generic-symbolic",
+                    "leftovers": "mlm-drive-harddisk-symbolic"}
+
+    def _health_group(self):
+        """Add-ons ▸ Health Check. The checks only read; they run in the background whenever the
+        page comes into view (and again after each fix, since fixing refreshes the window)."""
+        grp = Adw.PreferencesGroup(
+            title="Health Check",
+            description="Looks through Community and Community2024 for the usual reasons an add-on doesn't "
+                        "show up in the sim. Nothing changes until you press a fix, and fixes work only "
+                        "while MSFS is closed.")
+        again = Gtk.Button(label="Check Again", valign=Gtk.Align.CENTER)
+        again.add_css_class("flat")
+        grp.set_header_suffix(again)
+        grp.category, grp.rows, grp.shown, grp.checked = "Health", [], [], False
+        again.connect("clicked", lambda *_: self._run_health(grp))
+        grp.connect("map", lambda *_: grp.checked or self._run_health(grp))
+        self.addon_box.append(grp)
+        self._addon_groups.append(grp)
+        return grp
+
+    def _health_rows(self, grp, rows):
+        for r in grp.shown:
+            grp.remove(r)
+        grp.shown = rows
+        for r in rows:
+            grp.add(r)
+
+    def _run_health(self, grp):
+        grp.checked = True
+        spin = Adw.Spinner(width_request=32, height_request=32)
+        row = Adw.ActionRow(title="Checking…")
+        row.add_prefix(spin)
+        self._health_rows(grp, [row])
+        keep = [held for r in self.pending_removals for held, _ in r.items]
+
+        def work():
+            from . import health
+            try:
+                problems, error = health.check(keep=keep), ""
+            except Exception as e:   # a check that trips over an odd folder mustn't break the page
+                traceback.print_exc()
+                problems, error = [], str(e)
+            GLib.idle_add(self._show_health, grp, problems, error)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_health(self, grp, problems, error):
+        if grp.get_root() is None:      # the page was rebuilt meanwhile
+            return False
+        if error or not core.community_path():
+            row = Adw.ActionRow(title="Couldn't check" if error else "No Community folder set",
+                                subtitle=GLib.markup_escape_text(error or "Choose it in Preferences first."))
+            self._health_rows(grp, [row])
+            return False
+        if not problems:
+            row = Adw.ActionRow(title="All good", subtitle="Nothing found that would keep an add-on "
+                                                           "from showing up in the sim.")
+            icon = Gtk.Image(icon_name="mlm-health-symbolic", pixel_size=24, margin_start=4, margin_end=4)
+            icon.add_css_class("success")
+            row.add_prefix(icon)
+            self._health_rows(grp, [row])
+            return False
+        rows = []
+        for p in problems:
+            row = Adw.ActionRow(title=GLib.markup_escape_text(p.title), subtitle=GLib.markup_escape_text(p.detail))
+            icon = Gtk.Image(icon_name=self.HEALTH_ICONS.get(p.kind, "mlm-dialog-warning-symbolic"),
+                             pixel_size=24, margin_start=4, margin_end=4)
+            icon.add_css_class("warning")
+            row.add_prefix(icon)
+            if p.fix_label:
+                btn = Gtk.Button(label=p.fix_label, valign=Gtk.Align.CENTER)
+                btn.connect("clicked", lambda _b, p=p: self._health_fix(p))
+                row.add_suffix(btn)
+            rows.append(row)
+        self._health_rows(grp, rows)
+        return False
+
+    def _health_fix(self, p):
+        if core.sim_running():
+            self.toast("Close MSFS first, then fix")
+            return
+        if p.kind in ("empty", "not-package"):        # the usual removal: Undo, then the trash
+            if p.confirm:
+                where = os.path.basename(os.path.dirname(p.paths[0]))
+                self._confirm_removal(f"Remove {p.packages[0]}?",
+                                      f"{where}/{p.packages[0]} ({core.human_size(core.tree_size(p.paths[0]))}) "
+                                      "has no manifest.json, so the sim doesn't load it.", p.fix)
+            else:
+                self._remove(p.fix, permanent=False)
+            return
+        try:
+            undo = p.fix()
+        except (core.InstallError, OSError) as e:
+            self.toast(f"Couldn't fix it: {e}")
+            self.refresh()
+            return
+        msg = {"nested": f"Moved {', '.join(p.packages)} into place",
+               "layout": f"Rebuilt the file list of {p.packages[0]}",
+               "aircraft-off": f"Switched on {p.packages[-1]}",
+               "leftovers": "Moved the leftover work files to the trash"}.get(p.kind, "Fixed")
+        self.refresh()
+        t = Adw.Toast(title=GLib.markup_escape_text(msg), timeout=10)
+        if callable(undo):
+            t.set_button_label("Undo")
+
+            def on_undo(*_):
+                if core.sim_running():
+                    self.toast("Close MSFS first, then undo")
+                    return
+                try:
+                    undo()
+                    self.toast("Undone")
+                except (core.InstallError, OSError) as e:
+                    self.toast(f"Couldn't undo: {e}")
+                self.refresh()
+            t.connect("button-clicked", on_undo)
+        self.toasts.add_toast(t)
 
     # ---------------- removal (undo / trash / delete permanently)
 

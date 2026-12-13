@@ -41,6 +41,11 @@ Every tab has a side menu on the left for what it lists.
   airport codes in their scenery files), or a Community airport you also have from the MSFS Store,
   are marked, and **Conflicts** lists them with **Keep This One** to switch the other copies off.
   Duplicates are the usual cause of GSX and scenery problems.
+- **Health Check** (Add-ons tab): looks for the usual reasons an add-on doesn't show up in the
+  sim: packages one folder too deep, missing or outdated `layout.json` files, liveries whose
+  aircraft isn't installed or is switched off, empty or stray folders, and the app's own leftover
+  work files. **Move Up**, **Rebuild**, **Switch On**, **Remove** or **Clean Up** fixes each one
+  while the sim is closed, with **Undo** for most.
 - **Side Programs** (Add-ons tab): the Windows programs MSFS starts with it (its `exe.xml`), such as
   CabinSim, CrossCheck or an aircraft's helper app. Switch one off, take it off the list, or
   **Add Program…** from the ones installed in the sim's Windows setup. **Launch** starts one right

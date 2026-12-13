@@ -177,6 +177,11 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
 
 ## 5. If it doesn't show up
 
+MSFS 24 Mod Manager can look for the common causes for you: **Add-ons → Health Check** lists
+packages one folder too deep, missing or outdated `layout.json` files, liveries whose aircraft
+isn't installed (or is switched off), empty or stray folders in Community and Community2024, and
+leftover work files from the app. Most have a **Fix** button (close the sim first). By hand:
+
 1. The package folder must be **directly** in Community: `Community/<package>/manifest.json`,
    not `Community/<download>/<package>/manifest.json`.
 2. Check `layout.json` (see above).

@@ -10,16 +10,19 @@ liveries and add-ons when the sim runs through Steam and Proton.
 Drop a downloaded `.zip`, `.rar` or `.7z` on the window. The app finds the package inside,
 checks it, fixes its file list if the author's is wrong and puts it in your Community folder.
 
+Every tab has a side menu on the left for what it lists.
+
 - **Aircraft** tab: your add-on aircraft with their livery counts, plus the stock aircraft MSFS has
-  downloaded to your PC (MSFS streams its built-in aircraft, so only those appear).
-- **Liveries** tab: every livery in Community, with a filter for each aircraft. Choosing
-  **Maddog X** adds MD-82 / MD-83 / MD-88 filters; this replaces the Fly the Maddog X's own livery
+  downloaded or streams (side menu: your add-ons, downloaded, streamed).
+- **Liveries** tab: every livery in Community, with each aircraft in the side menu. Under
+  **Maddog X** are MD-82 / MD-83 / MD-88; this replaces the Fly the Maddog X's own livery
   manager, which doesn't run under Proton. Each livery package has an on/off switch, and a pack
   with several liveries is one row that opens to show them (switch, rename, picture or remove the
   whole pack there). Switched-off liveries stay listed, dimmed.
 - **Storage** tab: how much space Flight Simulator takes on this PC in total, split by kind (add-on
   aircraft, liveries, other add-ons, stock aircraft, other sim content, streamed and rolling cache,
-  the game itself), then every item biggest first. Also shows free space on the drive.
+  the game itself), then every item biggest first. The side menu is the bar's colour key and
+  filters the list by kind. Also shows free space on the drive.
 - **Picture size:** Small, Medium or Large pictures in the lists. Switch it under
   the search field at the top right of the Aircraft, Liveries and Add-ons tabs, or from
   the menu.

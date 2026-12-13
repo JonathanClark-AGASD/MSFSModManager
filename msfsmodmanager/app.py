@@ -394,62 +394,138 @@ class Window(Adw.ApplicationWindow):
 
     # ---------------- pages
 
+    # ---------------- side menus
+
+    def _with_side_menu(self, page, bottom=None):
+        """page with a side menu on its left. Returns (whole page, box the menu goes in)."""
+        outer = Gtk.Box()
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=230)
+        holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        side.append(Gtk.ScrolledWindow(child=holder, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        if bottom is not None:
+            side.append(bottom)
+        outer.append(side)
+        outer.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        page.set_hexpand(True)
+        outer.append(page)
+        return outer, holder
+
+    def _side_menu(self, holder, entries, selected, on_select):
+        """Fill holder with a menu. entries: dicts with key, label, and optionally icon, swatch
+        (a storage kind's colour), count, header (a heading above it), sub (indented, smaller).
+        on_select(key) runs when the person picks one. Returns the ListBox."""
+        while (c := holder.get_first_child()) is not None:
+            holder.remove(c)
+        lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        lb.add_css_class("navigation-sidebar")
+        lb.set_header_func(self._side_menu_header)
+        pick = None
+        for e in entries:
+            box = Gtk.Box(spacing=10, margin_top=2 if e.get("sub") else 4, margin_bottom=2 if e.get("sub") else 4,
+                          margin_start=26 if e.get("sub") else 0)
+            if e.get("swatch"):
+                sw = Gtk.DrawingArea(content_width=12, content_height=12, valign=Gtk.Align.CENTER)
+                sw.set_draw_func(lambda _a, cr, w, h, k=e["swatch"]: (
+                    cr.set_source_rgb(*storage_rgb(k)), _rounded(cr, 0, 0, w, h, 3), cr.fill()))
+                box.append(sw)
+            elif e.get("icon"):
+                box.append(Gtk.Image(icon_name=e["icon"]))
+            lab = Gtk.Label(label=e["label"], xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END,
+                            tooltip_text=e.get("tooltip") or e["label"])
+            box.append(lab)
+            if e.get("count") not in (None, ""):
+                cnt = Gtk.Label(label=str(e["count"]))
+                cnt.add_css_class("dim-label")
+                box.append(cnt)
+            if e.get("sub"):
+                lab.add_css_class("caption")
+            row = Gtk.ListBoxRow(child=box)
+            row.key, row.heading = e["key"], e.get("header")
+            lb.append(row)
+            if e["key"] == selected:
+                pick = row
+        if pick is not None:
+            lb.select_row(pick)
+        lb.connect("row-selected", lambda _lb, row: row is not None and on_select(row.key))
+        holder.append(lb)
+        return lb
+
+    @staticmethod
+    def _side_menu_header(row, before):
+        if getattr(row, "heading", None):
+            lab = Gtk.Label(label=row.heading, xalign=0, margin_start=12, margin_top=12, margin_bottom=4)
+            lab.add_css_class("dim-label")
+            lab.add_css_class("caption-heading")
+            row.set_header(lab)
+        else:
+            row.set_header(None)
+
+    @staticmethod
+    def _side_select(lb, key):
+        row = lb.get_first_child() if lb is not None else None
+        while row is not None:
+            if getattr(row, "key", None) == key:
+                lb.select_row(row)
+                return True
+            row = row.get_next_sibling()
+        return False
+
     def _build_all_page(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        # one tab per aircraft; scrolls sideways if there are many
         self.aircraft_filter = "all"
-        self.aircraft_bar = Gtk.Box(margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
-        self.aircraft_bar.set_margin_end(0)
-        bar_scroll = Gtk.ScrolledWindow(child=self.aircraft_bar, vscrollbar_policy=Gtk.PolicyType.NEVER,
-                                        hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True,
-                                        hexpand=True)
-        bar_scroll.set_valign(Gtk.Align.START)
-        top = Gtk.Box(spacing=12)
-        top.append(bar_scroll)
+        self.livery_menu = None
+        top = Gtk.Box(spacing=12, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
+        self.all_status = Gtk.Label(hexpand=True, xalign=0, valign=Gtk.Align.START, margin_top=8)
+        self.all_status.add_css_class("dim-label")
+        top.append(self.all_status)
         side, self.all_search = self._search_side("Search liveries", self._apply_all_search)
-        side.set_margin_top(12)
-        side.set_margin_end(18)
         top.append(side)
         page.append(top)
-        # MD-82 / MD-83 / MD-88, shown while the Maddog X filter is on
-        self.variant_group = Adw.ToggleGroup(halign=Gtk.Align.START, margin_start=18, margin_bottom=6,
-                                             visible=False, tooltip_text="Fly the Maddog X variant")
-        for key, label in (("all", "Every variant"), ("MD82", "MD-82"), ("MD83", "MD-83"), ("MD88", "MD-88")):
-            self.variant_group.add(Adw.Toggle(name=key, label=label))
-        self.variant_group.set_active_name("all")
-        self.variant_group.connect("notify::active-name", self.on_variant)
-        page.append(self.variant_group)
         self.all_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
         clamp = Adw.Clamp(child=self.all_box, maximum_size=960)
         page.append(Gtk.ScrolledWindow(child=clamp, vexpand=True))
-        return page
+        outer, self.livery_menu_box = self._with_side_menu(page)
+        return outer
 
-    def _fill_aircraft_bar(self, groups):
-        while (child := self.aircraft_bar.get_first_child()) is not None:
-            self.aircraft_bar.remove(child)
+    def _fill_livery_menu(self, groups):
         if self.aircraft_filter != "all" and self.aircraft_filter not in groups:
             self.aircraft_filter = "all"
-        tg = Adw.ToggleGroup()
-        total = sum(len(v) for v in groups.values())
-        tg.add(Adw.Toggle(name="all", label=f"All  {total}"))
+        entries = [{"key": "all", "label": "All liveries", "icon": "mlm-list-symbolic",
+                    "count": sum(len(v) for v in groups.values())}]
+        first = True
         for ac, items in groups.items():
-            tg.add(Adw.Toggle(name=ac, label=f"{core.short_aircraft(ac)}  {len(items)}",
-                              tooltip=core.pretty_aircraft(ac)))
-        tg.set_active_name(self.aircraft_filter)
-        tg.connect("notify::active-name", self.on_aircraft_filter)
-        self.aircraft_bar.append(tg)
+            entries.append({"key": ac, "label": core.short_aircraft(ac), "tooltip": core.pretty_aircraft(ac),
+                            "icon": "mlm-airplane-symbolic", "count": len(items),
+                            "header": "Aircraft" if first else None})
+            first = False
+            if ac == core.MADDOG_AIRCRAFT:          # the Maddog's variants, under it
+                for v in ("MD82", "MD83", "MD88"):
+                    n = sum(1 for lv in items if lv.variant in ("", v))
+                    entries.append({"key": f"{ac}|{v}", "label": core.VARIANT_LABEL[v], "count": n, "sub": True,
+                                    "tooltip": f"Liveries that work on the {core.VARIANT_LABEL[v]}"})
+        current = self.aircraft_filter + (f"|{self.variant}" if self.aircraft_filter == core.MADDOG_AIRCRAFT
+                                          and self.variant != "all" else "")
+        self.livery_menu = self._side_menu(self.livery_menu_box, entries, current, self._on_livery_menu)
 
-    def on_aircraft_filter(self, tg, *_):
-        self.aircraft_filter = tg.get_active_name() or "all"
+    def _on_livery_menu(self, key):
+        ac, _, variant = key.partition("|")
+        self.aircraft_filter, self.variant = ac, variant or "all"
         self._apply_all_search()
+
+    def select_livery_filter(self, key):
+        """Show all liveries ("all"), one aircraft's, or a Maddog variant's ("<aircraft>|MD82")."""
+        if not self._side_select(self.livery_menu, key):
+            self._on_livery_menu(key)
 
     def _apply_all_search(self):
         q = self._query(self.all_search)
         maddog = self.aircraft_filter == core.MADDOG_AIRCRAFT
-        self.variant_group.set_visible(maddog)
         def match(lv):
             return self._livery_hit(lv, q) and (not maddog or self._variant_match(lv))
+        shown = [lv for lv in self.liveries if match(lv) and
+                 self.aircraft_filter in ("all", core.MADDOG_AIRCRAFT if lv.is_maddog else lv.aircraft)]
+        self.all_status.set_label(self._livery_total(shown) if shown else "")
         for grp in getattr(self, "_groups", []):
             hits = 0
             for row in grp.rows:
@@ -605,7 +681,7 @@ class Window(Adw.ApplicationWindow):
             self.all_box.remove(child)
         groups = core.group_by_aircraft(self.liveries)
         self._groups = []
-        self._fill_aircraft_bar(groups)
+        self._fill_livery_menu(groups)
         if not groups:
             self.all_box.append(Adw.StatusPage(icon_name="folder-download-symbolic", title="No liveries found",
                                                description="Drop a livery download here, or use Install…"))
@@ -753,8 +829,10 @@ class Window(Adw.ApplicationWindow):
 
     def _build_aircraft_page(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.aircraft_kind = "all"
+        self.aircraft_menu = None
         bar = Gtk.Box(spacing=12, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
-        self.aircraft_status = Gtk.Label(hexpand=True, xalign=1)
+        self.aircraft_status = Gtk.Label(hexpand=True, xalign=0)
         self.aircraft_status.add_css_class("dim-label")
         bar.append(self.aircraft_status)
         self.aircraft_status.set_valign(Gtk.Align.START)
@@ -765,7 +843,12 @@ class Window(Adw.ApplicationWindow):
         self.aircraft_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                     margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
         page.append(Gtk.ScrolledWindow(child=Adw.Clamp(child=self.aircraft_box, maximum_size=1000), vexpand=True))
-        return page
+        outer, self.aircraft_menu_box = self._with_side_menu(page)
+        return outer
+
+    def _on_aircraft_menu(self, key):
+        self.aircraft_kind = key
+        self._apply_aircraft_search()
 
     def _fill_aircraft(self):
         while (child := self.aircraft_box.get_first_child()) is not None:
@@ -776,6 +859,14 @@ class Window(Adw.ApplicationWindow):
         self.aircraft_status.set_label(f"{len(mine)} add-on · {len(stock)} stock"
                                        + (f" ({local} installed)" if local else ""))
         self._aircraft_rows = []
+        self.aircraft_menu = self._side_menu(self.aircraft_menu_box, [
+            {"key": "all", "label": "All aircraft", "icon": "mlm-airplane-symbolic", "count": len(mine) + len(stock)},
+            {"key": "addon", "label": "Your add-ons", "icon": "mlm-addon-symbolic", "count": len(mine)},
+            {"key": "stock-installed", "label": "Downloaded", "icon": "mlm-drive-harddisk-symbolic", "count": local,
+             "header": "Stock aircraft", "tooltip": "Stock aircraft fully downloaded to this PC"},
+            {"key": "stock-streamed", "label": "Streamed", "icon": "mlm-airplane-symbolic", "count": len(stock) - local,
+             "tooltip": "Stock aircraft that stream while you fly"},
+        ], self.aircraft_kind, self._on_aircraft_menu)
         grp = Adw.PreferencesGroup(title="Your Add-on Aircraft",
                                    description="Aircraft installed in your Community folder.")
         if not mine:
@@ -796,6 +887,7 @@ class Window(Adw.ApplicationWindow):
                 gear.connect("clicked", lambda *_: self.show_maddog_settings())
                 extra.append(gear)
             row = self._addon_row(a.package, extra=extra, show_liveries=False)
+            row.kind = "addon"
             row.search_text = " ".join((a.package.title, a.package.creator, a.package.name)).lower()
             grp.add(row)
             self._aircraft_rows.append((grp, row))
@@ -819,6 +911,7 @@ class Window(Adw.ApplicationWindow):
             else:
                 row.add_suffix(pill("Streamed", "builtin"))
             row.search_text = " ".join((s.name, s.maker, s.package_id)).lower()
+            row.kind = "stock-installed" if s.installed else "stock-streamed"
             sgrp.add(row)
             self._aircraft_rows.append((sgrp, row))
         if not stock:
@@ -829,21 +922,21 @@ class Window(Adw.ApplicationWindow):
     def _apply_aircraft_search(self):
         q = self._query(self.aircraft_search)
         groups = {}
+        kind = getattr(self, "aircraft_kind", "all")
         for grp, row in getattr(self, "_aircraft_rows", []):
-            hit = not q or q in row.search_text
+            hit = (not q or q in row.search_text) and kind in ("all", getattr(row, "kind", ""))
             row.set_visible(hit)
             groups[grp] = groups.get(grp, False) or hit
         for grp, any_hit in groups.items():
-            grp.set_visible(any_hit or not q)
+            grp.set_visible(any_hit or (not q and kind == "all"))
 
     def show_liveries_for(self, a):
         folders = {f.upper() for f in a.folders}
         name = next(((core.MADDOG_AIRCRAFT if lv.is_maddog else lv.aircraft) for lv in self.liveries
                      if lv.aircraft.upper() in folders), None)
         self.stack.set_visible_child_name("all")
-        tg = self.aircraft_bar.get_first_child()
-        if name and tg is not None:
-            tg.set_active_name(name)
+        if name:
+            self.select_livery_filter(name)
 
     # ---------------- Windows installers
 
@@ -996,16 +1089,11 @@ class Window(Adw.ApplicationWindow):
         self.storage_bar.set_draw_func(self._draw_storage_bar)
         self.storage_bar.connect("query-tooltip", self._storage_bar_tip)
         box.append(self.storage_bar)
-        self.storage_legend = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
-                                          min_children_per_line=2, column_spacing=18, row_spacing=6,
-                                          homogeneous=True)
-        box.append(self.storage_legend)
-        # every item, biggest first
-        self.storage_filter_bar = Gtk.Box()
-        fscroll = Gtk.ScrolledWindow(child=self.storage_filter_bar, vscrollbar_policy=Gtk.PolicyType.NEVER,
-                                     propagate_natural_height=True, hexpand=True)
+        # every item, biggest first (the side menu is the bar's key and the filter)
         frow = Gtk.Box(spacing=12, margin_top=12)
-        frow.append(fscroll)
+        self.storage_shown = Gtk.Label(xalign=0, hexpand=True, valign=Gtk.Align.START, margin_top=8)
+        self.storage_shown.add_css_class("heading")
+        frow.append(self.storage_shown)
         side, self.storage_search = self._search_side("Search items", self._apply_storage_search, switch=False)
         frow.append(side)
         box.append(frow)
@@ -1020,7 +1108,10 @@ class Window(Adw.ApplicationWindow):
         note.add_css_class("dim-label")
         note.add_css_class("caption")
         box.append(note)
-        return Gtk.ScrolledWindow(child=Adw.Clamp(child=box, maximum_size=1000), vexpand=True)
+        self.storage_menu = None
+        outer, self.storage_menu_box = self._with_side_menu(
+            Gtk.ScrolledWindow(child=Adw.Clamp(child=box, maximum_size=1000), vexpand=True))
+        return outer
 
     def _scan_storage(self):
         if not core.community_path():
@@ -1062,35 +1153,17 @@ class Window(Adw.ApplicationWindow):
             [Gtk.AccessibleProperty.LABEL],
             ["Storage by kind: " + ", ".join(f"{l} {core.human_size(n)} ({n / total:.0%})" for _, l, n in parts)])
         self.storage_bar.queue_draw()
-        self.storage_legend.remove_all()
-        for key, label, n in parts:
-            row = Gtk.Box(spacing=8)
-            sw = Gtk.DrawingArea(content_width=12, content_height=12, valign=Gtk.Align.CENTER)
-            sw.set_draw_func(lambda _a, cr, w, h, key=key: (
-                cr.set_source_rgb(*storage_rgb(key)), _rounded(cr, 0, 0, w, h, 3), cr.fill()))
-            row.append(sw)
-            row.append(Gtk.Label(label=label, xalign=0))
-            amt = Gtk.Label(label=core.human_size(n), xalign=0)
-            amt.add_css_class("dim-label")
-            amt.add_css_class("size-col")
-            row.append(amt)
-            self.storage_legend.append(row)
-        # filters
-        while (c := self.storage_filter_bar.get_first_child()) is not None:
-            self.storage_filter_bar.remove(c)
-        counts = {}
-        for i in rep.items:
-            counts[i.category] = counts.get(i.category, 0) + 1
-        kinds = [(k, label) for k, label, _n in parts if counts[k] > 1]   # one-item kinds need no filter
-        if self.storage_filter not in dict(kinds):
+        if self.storage_filter != "all" and self.storage_filter not in {k for k, _l, _n in parts}:
             self.storage_filter = "all"
-        tg = Adw.ToggleGroup()
-        tg.add(Adw.Toggle(name="all", label=f"Everything  {len(rep.items)}"))
-        for key, label in kinds:
-            tg.add(Adw.Toggle(name=key, label=f"{label}  {counts[key]}"))
-        tg.set_active_name(self.storage_filter)
-        tg.connect("notify::active-name", self._on_storage_filter)
-        self.storage_filter_bar.append(tg)
+        entries = [{"key": "all", "label": "Everything", "icon": "mlm-drive-harddisk-symbolic",
+                    "count": core.human_size(rep.total)}]
+        entries += [{"key": k, "label": label, "swatch": k, "count": core.human_size(n),
+                     "header": "By kind" if idx == 0 else None,
+                     "tooltip": f"{label}: {core.human_size(n)} ({n / total:.0%})"}
+                    for idx, (k, label, n) in enumerate(parts)]
+        self.storage_menu = self._side_menu(self.storage_menu_box, entries, self.storage_filter,
+                                            self._on_storage_filter)
+        self._storage_heading()
         # the list
         self.storage_list.remove_all()
         for item in rep.items:
@@ -1108,10 +1181,16 @@ class Window(Adw.ApplicationWindow):
         if self.storage_report:
             self._storage_scale()
 
-    def _on_storage_filter(self, tg, *_):
-        self.storage_filter = tg.get_active_name() or "all"
+    def _on_storage_filter(self, key):
+        self.storage_filter = key
+        self._storage_heading()
         self.storage_list.invalidate_filter()
-        self._storage_scale()
+        if self.storage_report:
+            self._storage_scale()
+
+    def _storage_heading(self):
+        label = "Everything" if self.storage_filter == "all" else storage.CATEGORY_NAMES.get(self.storage_filter, "")
+        self.storage_shown.set_label(f"{label}, biggest first")
 
     def _storage_scale(self):
         """Bars are scaled to the biggest item shown."""
@@ -1174,10 +1253,7 @@ class Window(Adw.ApplicationWindow):
                            if getattr(r, "package", None) is not None and r.package.name == name), None)
         elif p.category == "Liveries":
             self.stack.set_visible_child_name("all")
-            tg = self.aircraft_bar.get_first_child()
-            if tg is not None:
-                tg.set_active_name("all")
-            self.variant_group.set_active_name("all")
+            self.select_livery_filter("all")
             self.all_search.set_text("")
             self._apply_all_search()
             for g in getattr(self, "_groups", []):
@@ -1245,19 +1321,11 @@ class Window(Adw.ApplicationWindow):
                       "Scenery": "mlm-mark-location-symbolic", "Utilities & Mods": "mlm-applications-utilities-symbolic"}
 
     def _build_addons_page(self):
-        outer = Gtk.Box()
-        # side menu: the kinds of add-on, then what the sim itself runs and sells
-        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=230)
-        self.addon_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        sidebar.append(Gtk.ScrolledWindow(child=self.addon_bar, vexpand=True,
-                                          hscrollbar_policy=Gtk.PolicyType.NEVER))
         self.profile_btn = Gtk.MenuButton(label="Profiles", tooltip_text="Saved sets of add-ons to switch on and off together",
                                           always_show_arrow=True, margin_start=12, margin_end=12, margin_bottom=12)
-        sidebar.append(self.profile_btn)
-        outer.append(sidebar)
-        outer.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
-        outer.append(page)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer, self.addon_bar = self._with_side_menu(page, bottom=self.profile_btn)
+        self.addon_list = None
         self.addon_filter = "all"
         bar = Gtk.Box(spacing=12, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
         act = Gio.SimpleAction.new("apply-profile", GLib.VariantType.new("s"))
@@ -1269,24 +1337,18 @@ class Window(Adw.ApplicationWindow):
         act = Gio.SimpleAction.new("save-profile", None)
         act.connect("activate", lambda *_: self.save_profile())
         self.add_action(act)
+        self.addon_status = Gtk.Label(xalign=0, hexpand=True, valign=Gtk.Align.START, margin_top=8)
+        self.addon_status.add_css_class("dim-label")
+        bar.append(self.addon_status)
         side, self.addon_search = self._search_side("Search add-ons", self._apply_addon_filter)
-        side.set_hexpand(True)
         bar.append(side)
         page.append(bar)
-        under = Gtk.Box(spacing=12, margin_start=18, margin_end=18, margin_bottom=2)
-        self.addon_status = Gtk.Label(xalign=0, hexpand=True)
-        self.addon_status.add_css_class("dim-label")
-        self.addon_status.add_css_class("caption")
-        under.append(self.addon_status)
-        page.append(under)
         self.addon_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                  margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
         page.append(Gtk.ScrolledWindow(child=Adw.Clamp(child=self.addon_box, maximum_size=1000), vexpand=True))
         return outer
 
     def _fill_addons(self):
-        while (child := self.addon_bar.get_first_child()) is not None:
-            self.addon_bar.remove(child)
         while (child := self.addon_box.get_first_child()) is not None:
             self.addon_box.remove(child)
         # aircraft live on the Aircraft tab and liveries on the Liveries tab; a livery package the
@@ -1305,33 +1367,18 @@ class Window(Adw.ApplicationWindow):
             self.programs, self.programs_error = companions.read(), ""
         except core.InstallError as e:
             self.programs, self.programs_error = [], str(e)
-        entries = [("all", "All add-ons", "mlm-addon-symbolic", len(shown))]
-        entries += [(cat, cat, self.CATEGORY_ICONS.get(cat, "mlm-package-x-generic-symbolic"), len(by_cat[cat]))
+        entries = [{"key": "all", "label": "All add-ons", "icon": "mlm-addon-symbolic", "count": len(shown)}]
+        entries += [{"key": cat, "label": cat, "count": len(by_cat[cat]),
+                     "icon": self.CATEGORY_ICONS.get(cat, "mlm-package-x-generic-symbolic")}
                     for cat in core.CATEGORY_ORDER if cat in by_cat]
-        sim = [("Programs", "Side Programs", "mlm-application-x-executable-symbolic", len(self.programs))]
+        entries.append({"key": "Programs", "label": "Side Programs", "count": len(self.programs),
+                        "icon": "mlm-application-x-executable-symbolic", "header": "With the sim"})
         if self.store_items:
-            sim.append(("Store", "MSFS Store", "mlm-package-x-generic-symbolic", len(self.store_items)))
-        names_ = {e[0] for e in entries + sim}
-        if self.addon_filter not in names_:
+            entries.append({"key": "Store", "label": "MSFS Store", "count": len(self.store_items),
+                            "icon": "mlm-package-x-generic-symbolic"})
+        if self.addon_filter not in {e["key"] for e in entries}:
             self.addon_filter = "all"
-        self.addon_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
-        self.addon_list.add_css_class("navigation-sidebar")
-        self.addon_list.set_header_func(self._addon_list_header)
-        for name, label, icon, n in entries + sim:
-            box = Gtk.Box(spacing=10, margin_top=4, margin_bottom=4)
-            box.append(Gtk.Image(icon_name=icon))
-            box.append(Gtk.Label(label=label, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END))
-            cnt = Gtk.Label(label=str(n))
-            cnt.add_css_class("dim-label")
-            box.append(cnt)
-            row = Gtk.ListBoxRow(child=box)
-            row.cat = name
-            row.first_sim = name == sim[0][0]
-            self.addon_list.append(row)
-            if name == self.addon_filter:
-                self.addon_list.select_row(row)
-        self.addon_list.connect("row-selected", self._on_addon_cat)
-        self.addon_bar.append(self.addon_list)
+        self.addon_list = self._side_menu(self.addon_bar, entries, self.addon_filter, self._on_addon_cat)
         self._fill_profile_menu()
         on = sum(p.enabled for p in shown)
         off = len(shown) - on
@@ -1533,29 +1580,13 @@ class Window(Adw.ApplicationWindow):
             row.add_css_class("dim-label")
         return row
 
-    def _on_addon_cat(self, _lb, row):
-        if row is None:
-            return
-        self.addon_filter = row.cat
+    def _on_addon_cat(self, key):
+        self.addon_filter = key
         self._apply_addon_filter()
 
-    @staticmethod
-    def _addon_list_header(row, before):
-        if getattr(row, "first_sim", False):
-            lab = Gtk.Label(label="With the sim", xalign=0, margin_start=12, margin_top=12, margin_bottom=4)
-            lab.add_css_class("dim-label")
-            lab.add_css_class("caption-heading")
-            row.set_header(lab)
-        else:
-            row.set_header(None)
-
     def _select_addon_cat(self, name):
-        row = self.addon_list.get_first_child()
-        while row is not None:
-            if getattr(row, "cat", None) == name:
-                self.addon_list.select_row(row)
-                return
-            row = row.get_next_sibling()
+        if not self._side_select(self.addon_list, name):
+            self._on_addon_cat(name)
 
     def _apply_addon_filter(self):
         q = self.addon_search.get_text().strip().lower()
@@ -1804,10 +1835,6 @@ class Window(Adw.ApplicationWindow):
 
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=text, timeout=5))
-
-    def on_variant(self, *_):
-        self.variant = self.variant_group.get_active_name() or "all"
-        self._apply_all_search()
 
     def on_add(self, *_):
         dlg = Gtk.FileDialog(title="Install liveries and add-ons", modal=True)
@@ -2486,15 +2513,13 @@ class App(Adw.Application):
         win.present()
         if self.page == "maddog":         # the old Maddog X tab: its liveries
             win.stack.set_visible_child_name("all")
-            tg = win.aircraft_bar.get_first_child()
-            if tg is not None:
-                tg.set_active_name(core.MADDOG_AIRCRAFT)
+            win.select_livery_filter(core.MADDOG_AIRCRAFT)
         elif self.page:
             win.stack.set_visible_child_name(self.page)
         if os.environ.get("MLM_INSTALL_MENU"):  # screenshot testing: open the Install dropdown
             GLib.timeout_add(1200, lambda: (win.install_button.popup(), False)[1])
         if os.environ.get("MLM_VARIANT"):  # screenshot testing: a Maddog variant filter
-            win.variant_group.set_active_name(os.environ["MLM_VARIANT"])
+            win.select_livery_filter(f"{core.MADDOG_AIRCRAFT}|{os.environ['MLM_VARIANT']}")
         if os.environ.get("MLM_PREFS"):  # screenshot testing
             win.show_preferences()
         if os.environ.get("MLM_MADDOG_SETTINGS"):  # screenshot testing
@@ -2532,8 +2557,7 @@ class App(Adw.Application):
             p = next(p for p in win.packages if p.name == os.environ["MLM_REMOVE_DIALOG"])
             win.confirm_remove_addon(p)
         if os.environ.get("MLM_AIRCRAFT"):  # screenshot testing
-            tg = win.aircraft_bar.get_first_child()
-            tg.set_active_name(os.environ["MLM_AIRCRAFT"])
+            win.select_livery_filter(os.environ["MLM_AIRCRAFT"])
         if self.pending:
             win.install(self.pending)
             self.pending = []

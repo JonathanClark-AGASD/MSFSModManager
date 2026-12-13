@@ -9,9 +9,10 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
-from . import __version__, aircraft, core, installers  # noqa: E402
+from . import __version__, aircraft, core, installers, storage  # noqa: E402
 
 try:
     from . import pictures  # needs GdkPixbuf, which the app has anyway
@@ -22,6 +23,49 @@ APP_ID = "io.github.JonathanClark_AGASD.MSFSModManager"
 PROJECT_URL = "https://github.com/JonathanClark-AGASD/MSFSModManager"
 THUMB_W, THUMB_H = 320, 180
 ROW_THUMB_W, ROW_THUMB_H = 112, 63
+# View → Picture Size: (card w, h), (list-row w, h)
+PICTURE_SIZES = {
+    "small": ((240, 135), (80, 45)),
+    "medium": ((320, 180), (112, 63)),
+    "large": ((448, 252), (176, 99)),
+}
+
+
+def set_picture_size(name):
+    global THUMB_W, THUMB_H, ROW_THUMB_W, ROW_THUMB_H
+    (THUMB_W, THUMB_H), (ROW_THUMB_W, ROW_THUMB_H) = PICTURE_SIZES.get(name, PICTURE_SIZES["medium"])
+
+
+# Storage chart colours, one per kind in storage.CATEGORIES order (fixed, so a kind keeps its
+# colour whatever is installed). Checked for colour-blind separation and contrast with the
+# data-viz palette validator, separately for light and dark.
+STORAGE_COLORS = {
+    False: ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"),
+    True: ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"),
+}
+STORAGE_KEYS = [k for k, _ in storage.CATEGORIES]
+
+
+def storage_rgb(cat):
+    hexv = STORAGE_COLORS[Adw.StyleManager.get_default().get_dark()][STORAGE_KEYS.index(cat)]
+    return tuple(int(hexv[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def _ink_on(rgb):
+    """White or near-black text, whichever reads better on this fill."""
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return (0.1, 0.1, 0.1) if (lum + 0.05) / 0.06 > 1.05 / (lum + 0.05) else (1, 1, 1)
+
+
+def _rounded(cr, x, y, w, h, r):
+    r = min(r, w / 2, h / 2)
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -1.5708, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, 1.5708)
+    cr.arc(x + r, y + h - r, r, 1.5708, 3.1416)
+    cr.arc(x + r, y + r, r, 3.1416, 4.7124)
+    cr.close_path()
 
 CSS = b"""
 .livery-card { padding: 0; }
@@ -39,6 +83,9 @@ CSS = b"""
 .choice picture { border-radius: 6px; }
 .preview-frame { border-radius: 10px; }
 .card-buttons button { margin-left: 6px; }
+.storage-hero { font-size: 48px; font-weight: 700; }
+.storage-stat { font-size: 1.4em; font-weight: 600; }
+.size-col { font-feature-settings: "tnum"; }
 """
 
 
@@ -269,6 +316,10 @@ class Window(Adw.ApplicationWindow):
         menu = Gio.Menu()
         menu.append("Refresh", "win.refresh")
         menu.append("Preferences", "win.preferences")
+        sizes = Gio.Menu()
+        for key, label in (("small", "Small"), ("medium", "Medium"), ("large", "Large")):
+            sizes.append(label, f"win.picture-size::{key}")
+        menu.append_submenu("Picture Size", sizes)
         menu.append("Run Windows Installer…", "win.run-installer")
         menu.append("Open Community Folder", "win.open-community")
         menu.append("About MSFS 24 Mod Manager", "win.about")
@@ -290,6 +341,8 @@ class Window(Adw.ApplicationWindow):
         self.stack.add_titled_with_icon(self._build_all_page(), "all", "All Liveries", "mlm-list-symbolic")
         self.stack.add_titled_with_icon(self._build_aircraft_page(), "aircraft", "Aircraft", "mlm-airplane-symbolic")
         self.stack.add_titled_with_icon(self._build_addons_page(), "addons", "Add-ons", "mlm-addon-symbolic")
+        self.stack.add_titled_with_icon(self._build_storage_page(), "storage", "Storage",
+                                        "mlm-drive-harddisk-symbolic")
         # first-run screen when the Community folder can't be found
         self.outer = Gtk.Stack()
         self.outer.add_named(self.stack, "app")
@@ -315,6 +368,13 @@ class Window(Adw.ApplicationWindow):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", cb)
             self.add_action(act)
+
+        size = os.environ.get("MLM_PICTURE_SIZE") or core.load_settings().get("picture_size", "medium")
+        set_picture_size(size)
+        act = Gio.SimpleAction.new_stateful("picture-size", GLib.VariantType.new("s"), GLib.Variant("s", size))
+        act.connect("activate", self.on_picture_size)
+        self.add_action(act)
+        Adw.StyleManager.get_default().connect("notify::dark", lambda *_: self._fill_storage())
 
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect("drop", self.on_drop)
@@ -408,6 +468,16 @@ class Window(Adw.ApplicationWindow):
         self._fill_aircraft()
         self._fill_addons()
         self._update_banner()
+        self._scan_storage()
+
+    def on_picture_size(self, act, value):
+        act.set_state(value)
+        set_picture_size(value.get_string())
+        core.save_settings(picture_size=value.get_string())
+        self._fill_maddog()
+        self._fill_all()
+        self._fill_aircraft()
+        self._fill_addons()
 
     def _update_banner(self):
         legacy = [lv for lv in self.liveries if lv.is_maddog and lv.legacy]
@@ -673,6 +743,209 @@ class Window(Adw.ApplicationWindow):
         if pictures is None:
             return
         PictureDialog(self, lv).present(self)
+
+    # ---------------- storage page
+
+    def _build_storage_page(self):
+        self.storage_report = None
+        self.storage_filter = "all"
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
+                      margin_top=18, margin_bottom=24, margin_start=12, margin_end=12)
+        # headline numbers
+        top = Gtk.Box(spacing=36)
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        cap = Gtk.Label(label="Flight Simulator on this PC", xalign=0)
+        cap.add_css_class("dim-label")
+        hero.append(cap)
+        self.storage_total = Gtk.Label(label="…", xalign=0)
+        self.storage_total.add_css_class("storage-hero")
+        hero.append(self.storage_total)
+        top.append(hero)
+        self.storage_stats = Gtk.Box(spacing=36, valign=Gtk.Align.END, margin_bottom=8)
+        top.append(self.storage_stats)
+        box.append(top)
+        # one bar, split by kind
+        self.storage_bar = Gtk.DrawingArea(content_height=28, hexpand=True, has_tooltip=True)
+        self.storage_bar.set_draw_func(self._draw_storage_bar)
+        self.storage_bar.connect("query-tooltip", self._storage_bar_tip)
+        box.append(self.storage_bar)
+        self.storage_legend = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
+                                          min_children_per_line=2, column_spacing=18, row_spacing=6,
+                                          homogeneous=True)
+        box.append(self.storage_legend)
+        # every item, biggest first
+        self.storage_filter_bar = Gtk.Box(margin_top=12)
+        fscroll = Gtk.ScrolledWindow(child=self.storage_filter_bar, vscrollbar_policy=Gtk.PolicyType.NEVER,
+                                     propagate_natural_height=True)
+        box.append(fscroll)
+        self.storage_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.storage_list.add_css_class("boxed-list")
+        self.storage_list.set_filter_func(
+            lambda row: self.storage_filter == "all" or row.item.category == self.storage_filter)
+        box.append(self.storage_list)
+        note = Gtk.Label(xalign=0, wrap=True, label=(
+            "Add-on sizes come from each package's file list. The rolling cache and other sim content are "
+            "managed by the sim: change the cache size in MSFS's settings, and remove content with its "
+            "Content Manager."))
+        note.add_css_class("dim-label")
+        note.add_css_class("caption")
+        box.append(note)
+        return Gtk.ScrolledWindow(child=Adw.Clamp(child=box, maximum_size=1000), vexpand=True)
+
+    def _scan_storage(self):
+        if not core.community_path():
+            return
+        packages = list(self.packages)
+
+        def work():
+            try:
+                rep = storage.scan(packages)
+            except OSError:
+                return
+            GLib.idle_add(lambda: (setattr(self, "storage_report", rep), self._fill_storage(), False)[2])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _fill_storage(self):
+        rep = self.storage_report
+        if rep is None:
+            return
+        total = rep.total or 1
+        self.storage_total.set_label(core.human_size(rep.total))
+        while (c := self.storage_stats.get_first_child()) is not None:
+            self.storage_stats.remove(c)
+        addons = sum(i.size for i in rep.items if i.category in ("aircraft", "liveries", "addons"))
+        stats = [("Your add-ons", core.human_size(addons))]
+        if rep.drive:
+            stats.append(("Free on this drive", f"{core.human_size(rep.free)} of {core.human_size(rep.drive)}"))
+        for label, value in stats:
+            b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            lab = Gtk.Label(label=label, xalign=0)
+            lab.add_css_class("dim-label")
+            b.append(lab)
+            val = Gtk.Label(label=value, xalign=0)
+            val.add_css_class("storage-stat")
+            b.append(val)
+            self.storage_stats.append(b)
+        # legend, in the bar's order
+        parts = rep.by_category()
+        self.storage_bar.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            ["Storage by kind: " + ", ".join(f"{l} {core.human_size(n)} ({n / total:.0%})" for _, l, n in parts)])
+        self.storage_bar.queue_draw()
+        self.storage_legend.remove_all()
+        for key, label, n in parts:
+            row = Gtk.Box(spacing=8)
+            sw = Gtk.DrawingArea(content_width=12, content_height=12, valign=Gtk.Align.CENTER)
+            sw.set_draw_func(lambda _a, cr, w, h, key=key: (
+                cr.set_source_rgb(*storage_rgb(key)), _rounded(cr, 0, 0, w, h, 3), cr.fill()))
+            row.append(sw)
+            row.append(Gtk.Label(label=label, xalign=0))
+            amt = Gtk.Label(label=core.human_size(n), xalign=0)
+            amt.add_css_class("dim-label")
+            amt.add_css_class("size-col")
+            row.append(amt)
+            self.storage_legend.append(row)
+        # filters
+        while (c := self.storage_filter_bar.get_first_child()) is not None:
+            self.storage_filter_bar.remove(c)
+        counts = {}
+        for i in rep.items:
+            counts[i.category] = counts.get(i.category, 0) + 1
+        kinds = [(k, label) for k, label, _n in parts if counts[k] > 1]   # one-item kinds need no filter
+        if self.storage_filter not in dict(kinds):
+            self.storage_filter = "all"
+        tg = Adw.ToggleGroup()
+        tg.add(Adw.Toggle(name="all", label=f"Everything  {len(rep.items)}"))
+        for key, label in kinds:
+            tg.add(Adw.Toggle(name=key, label=f"{label}  {counts[key]}"))
+        tg.set_active_name(self.storage_filter)
+        tg.connect("notify::active-name", self._on_storage_filter)
+        self.storage_filter_bar.append(tg)
+        # the list
+        self.storage_list.remove_all()
+        for item in rep.items:
+            self.storage_list.append(self._storage_row(item, total))
+        self._storage_scale()
+
+    def _on_storage_filter(self, tg, *_):
+        self.storage_filter = tg.get_active_name() or "all"
+        self.storage_list.invalidate_filter()
+        self._storage_scale()
+
+    def _storage_scale(self):
+        """Bars are scaled to the biggest item shown."""
+        rep = self.storage_report
+        shown = [i.size for i in rep.items if self.storage_filter in ("all", i.category)]
+        self._storage_max = max(shown or [1]) or 1
+        row = self.storage_list.get_first_child()
+        while row is not None:
+            row.bar.queue_draw()
+            row = row.get_next_sibling()
+
+    def _storage_row(self, item, total):
+        kind = storage.CATEGORY_NAMES[item.category]
+        row = Adw.ActionRow(title=GLib.markup_escape_text(item.name), title_lines=1, subtitle_lines=1,
+                            subtitle=GLib.markup_escape_text(" · ".join(x for x in (kind, item.detail) if x)))
+        row.item = item
+        dot = Gtk.DrawingArea(content_width=10, content_height=10, valign=Gtk.Align.CENTER)
+        dot.set_draw_func(lambda _a, cr, w, h: (cr.set_source_rgb(*storage_rgb(item.category)),
+                                                cr.arc(w / 2, h / 2, w / 2, 0, 6.2832), cr.fill()))
+        row.add_prefix(dot)
+        bar = Gtk.DrawingArea(content_width=220, content_height=8, valign=Gtk.Align.CENTER)
+
+        def draw(_a, cr, w, h):
+            frac = item.size / getattr(self, "_storage_max", 1)
+            bw = max(h, w * min(frac, 1)) if item.size else 0
+            if bw:
+                cr.set_source_rgb(*storage_rgb(item.category))
+                _rounded(cr, 0, 0, bw, h, h / 2)
+                cr.fill()
+        bar.set_draw_func(draw)
+        row.bar = bar
+        row.add_suffix(bar)
+        size = Gtk.Label(label=core.human_size(item.size), width_chars=9, xalign=1)
+        size.add_css_class("size-col")
+        row.add_suffix(size)
+        row.set_tooltip_text(f"{item.name}: {core.human_size(item.size)}, {item.size / total:.1%} of the total")
+        return row
+
+    def _storage_parts(self, width):
+        """[(x, w, key, label, bytes)] for the split bar, 2px gaps between parts."""
+        rep = self.storage_report
+        if not rep or not rep.total:
+            return []
+        parts = rep.by_category()
+        gap = 2
+        usable = width - gap * (len(parts) - 1)
+        out, x = [], 0.0
+        for key, label, n in parts:
+            w = usable * n / rep.total
+            out.append((x, w, key, label, n))
+            x += w + gap
+        return out
+
+    def _draw_storage_bar(self, _area, cr, width, height):
+        total = self.storage_report.total if self.storage_report else 0
+        layout = self.storage_bar.create_pango_layout("")
+        for x, w, key, _label, n in self._storage_parts(width):
+            rgb = storage_rgb(key)
+            cr.set_source_rgb(*rgb)
+            _rounded(cr, x, 0, w, height, 4)
+            cr.fill()
+            layout.set_text(f"{n / total:.0%}", -1)
+            tw, th = layout.get_pixel_size()
+            if tw + 16 <= w:   # a part too narrow for its share prints none (it's in the legend)
+                cr.set_source_rgb(*_ink_on(rgb))
+                cr.move_to(x + 8, (height - th) / 2)
+                PangoCairo.show_layout(cr, layout)
+
+    def _storage_bar_tip(self, area, x, _y, _kb, tip):
+        total = self.storage_report.total if self.storage_report else 0
+        for px, w, _key, label, n in self._storage_parts(area.get_width()):
+            if px <= x <= px + w + 2:
+                tip.set_text(f"{label}: {core.human_size(n)} ({n / total:.1%})")
+                return True
+        return False
 
     # ---------------- add-ons page
 

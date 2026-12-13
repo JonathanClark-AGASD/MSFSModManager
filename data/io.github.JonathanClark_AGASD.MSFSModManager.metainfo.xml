@@ -68,6 +68,8 @@
           <li>Aircraft tab: your add-on aircraft with livery counts, and the stock aircraft MSFS has downloaded</li>
           <li>Run Windows add-on installers (.exe, .msi) inside MSFS's own Proton prefix</li>
           <li>Choose a livery's picture, in the app and in the MSFS livery picker, including your own image</li>
+          <li>Storage tab: how much space the sim and each add-on take, with a total</li>
+          <li>Picture Size option for bigger or smaller livery and add-on pictures</li>
         </ul>
       </description>
     </release>

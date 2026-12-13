@@ -326,6 +326,26 @@ class V3Tests(unittest.TestCase):
         with self.assertRaises(core.InstallError):
             installers.stage(os.path.join(self.d, "notes.txt"), prefix)
 
+    def test_storage_report(self):
+        from msfsmodmanager import storage
+        pk = os.path.join(self.d, "Packages")
+        make_pkg(self.community, "my-plane", extra_files={"SimObjects/Airplanes/MyPlane/aircraft.cfg": "x" * 50})
+        stock = os.path.join(pk, "Official2024", "Steam", "asobo-aircraft-c152-temp")
+        other = os.path.join(pk, "Official2024", "Steam", "asobo-airport-kseb")
+        for d, n in ((stock, 300), (other, 200), (os.path.join(pk, "StreamedPackages", "fs24-x"), 7)):
+            os.makedirs(d)
+            with open(os.path.join(d, "f"), "w") as fh:
+                fh.write("x" * n)
+        r = storage.scan(community=self.community)
+        kinds = {i.category: i for i in r.items}
+        self.assertEqual(kinds["stock"].name, "Cessna 152")
+        self.assertEqual((kinds["stock"].size, kinds["official"].size, kinds["streamed"].size), (300, 200, 7))
+        self.assertIn("aircraft", kinds)
+        self.assertEqual(r.total, sum(n for _, _, n in r.by_category()))
+        self.assertEqual([k for k, _, _ in r.by_category()],
+                         [k for k, _ in storage.CATEGORIES if k in kinds])   # fixed order, not by size
+        self.assertGreater(r.drive, 0)
+
     def test_compat_tool_lookup(self):
         from msfsmodmanager import installers
         steam = os.path.join(self.d, "steam")

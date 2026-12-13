@@ -15,6 +15,10 @@ checks it, fixes its file list if the author's is wrong and puts it in your Comm
 - **All Liveries** tab: every livery in Community, with a tab for each aircraft.
 - **Aircraft** tab: your add-on aircraft with their livery counts, plus the stock aircraft MSFS has
   downloaded to your PC (MSFS streams its built-in aircraft, so only those appear).
+- **Storage** tab: how much space Flight Simulator takes on this PC in total, split by kind (add-on
+  aircraft, liveries, other add-ons, stock aircraft, other sim content, streamed and rolling cache,
+  the game itself), then every item biggest first. Also shows free space on the drive.
+- **Picture Size** (menu): Small, Medium or Large pictures for livery cards and list rows.
 - **Add-ons** tab: every Community package by category (Aircraft, Liveries, Scenery,
   Utilities & Mods), with search, an on/off switch and a remove button.
 

@@ -21,7 +21,7 @@ modules:
   - name: 7zip
     buildsystem: simple
     build-commands:
-      - make -C CPP/7zip/Bundles/Alone2 -f makefile.gcc -j$FLATPAK_BUILDER_N_JOBS
+      - make -C CPP/7zip/Bundles/Alone2 -f makefile.gcc -j$FLATPAK_BUILDER_N_JOBS CFLAGS_WARN_WALL="-Wall -Wextra"
       - install -Dm755 CPP/7zip/Bundles/Alone2/_o/7zz /app/bin/7zz
       - install -Dm644 DOC/License.txt /app/share/licenses/7zip/License.txt
     sources:

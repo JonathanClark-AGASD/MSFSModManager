@@ -568,7 +568,9 @@ class Window(Adw.ApplicationWindow):
             self.aircraft_box.remove(child)
         mine = aircraft.installed_aircraft(self.packages, self.liveries)
         stock = aircraft.default_aircraft() if core.community_path() else []
-        self.aircraft_status.set_label(f"{len(mine)} add-on · {len(stock)} stock")
+        local = sum(s.installed for s in stock)
+        self.aircraft_status.set_label(f"{len(mine)} add-on · {len(stock)} stock"
+                                       + (f" ({local} installed)" if local else ""))
         grp = Adw.PreferencesGroup(title="Your Add-on Aircraft",
                                    description="Aircraft installed in your Community folder.")
         if not mine:
@@ -586,15 +588,22 @@ class Window(Adw.ApplicationWindow):
         self.aircraft_box.append(grp)
         sgrp = Adw.PreferencesGroup(
             title=f"Stock Aircraft on This PC ({len(stock)})",
-            description="MSFS 2024 streams its built-in aircraft. These are the ones it has downloaded so far. "
+            description="MSFS 2024 streams its built-in aircraft. Installed ones are fully downloaded to this PC "
+                        "(MSFS's Content Manager can download others); the rest stream while you fly. "
                         "They're managed by the sim and can't be changed here.")
         for s in stock:
-            row = Adw.ActionRow(title=GLib.markup_escape_text(s.name),
-                                subtitle=GLib.markup_escape_text(f"{s.maker} · made for MSFS {s.sim}"))
+            sub = f"{s.maker} · made for MSFS {s.sim}"
+            if s.installed:
+                sub += f" · {core.human_size(s.size)} on disk"
+            row = Adw.ActionRow(title=GLib.markup_escape_text(s.name), subtitle=GLib.markup_escape_text(sub))
             icon = Gtk.Image(icon_name="mlm-airplane-symbolic", pixel_size=20)
-            icon.add_css_class("dim-label")
+            if not s.installed:
+                icon.add_css_class("dim-label")
             row.add_prefix(icon)
-            row.add_suffix(pill("Default", "builtin"))
+            if s.installed:
+                row.add_suffix(pill("Installed"))
+            else:
+                row.add_suffix(pill("Streamed", "builtin"))
             sgrp.add(row)
         if not stock:
             sgrp.add(Adw.ActionRow(title="None found yet", subtitle="Fly a stock aircraft once and it appears here"))
@@ -1444,7 +1453,10 @@ def label_is_change(path, lv):
 
 class App(Adw.Application):
     def __init__(self, screenshot=None, page=None):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        flags = Gio.ApplicationFlags.HANDLES_OPEN
+        if screenshot:   # test runs must never talk to (or close) a copy the user has open
+            flags |= Gio.ApplicationFlags.NON_UNIQUE
+        super().__init__(application_id=APP_ID, flags=flags)
         self.screenshot, self.page = screenshot, page
         self.pending = []
 
@@ -1470,6 +1482,14 @@ class App(Adw.Application):
             win.show_preferences()
         if os.environ.get("MLM_MADDOG_SETTINGS"):  # screenshot testing
             win.show_maddog_settings()
+        if os.environ.get("MLM_SCROLL_TO"):  # screenshot testing: scroll the visible page
+            def scroll():
+                page = win.stack.get_visible_child()
+                sw = page.get_last_child() if isinstance(page, Gtk.Box) else None
+                if isinstance(sw, Gtk.ScrolledWindow):
+                    sw.get_vadjustment().set_value(float(os.environ["MLM_SCROLL_TO"]))
+                return False
+            GLib.timeout_add(1200, scroll)
         if os.environ.get("MLM_PICTURE"):  # screenshot testing
             lv = next(lv for lv in win.liveries if lv.registration == os.environ["MLM_PICTURE"])
             win.change_picture(lv)

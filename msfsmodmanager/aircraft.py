@@ -103,6 +103,8 @@ class DefaultAircraft:
     name: str
     maker: str          # who ships it in the sim (Asobo, Microsoft, …)
     sim: str            # "2024" or "2020" (made for)
+    installed: bool = False   # fully downloaded to this PC (Official folders), not only streamed
+    size: int = 0
 
 
 @dataclass
@@ -118,27 +120,55 @@ def _pretty_id(pid):
     return " ".join(w.upper() if len(w) <= 4 and any(c.isdigit() for c in w) else w.capitalize() for w in words)
 
 
+def _official_installs(packages_dir):
+    """{package id: (path, made-for)} for stock aircraft fully downloaded into Official2024/2020
+    (folder names may end in -temp while the sim keeps them up to date)."""
+    out = {}
+    for official, sim in (("Official2024", "2024"), ("Official2020", "2020"), ("Official", "2024")):
+        base = os.path.join(packages_dir, official)
+        try:
+            stores = os.listdir(base)
+        except OSError:
+            continue
+        for store in stores:
+            try:
+                names = os.listdir(os.path.join(base, store))
+            except OSError:
+                continue
+            for name in names:
+                pid = re.sub(r"-temp$", "", re.sub(r"^fs(20|24)-", "", name))
+                if "-aircraft-" in pid and not _NOT_AIRCRAFT.search(pid):
+                    out.setdefault(pid, (os.path.join(base, store, name), sim))
+    return out
+
+
 def default_aircraft(community=None):
-    """Stock aircraft the sim has downloaded to this PC, by name."""
+    """Stock aircraft on this PC: streamed ones the sim has fetched, plus fully downloaded ones."""
     community = community or core.community_path()
-    streamed = os.path.join(os.path.dirname(community.rstrip("/")), "StreamedPackages")
-    out, seen = [], set()
+    packages_dir = os.path.dirname(community.rstrip("/"))
+    streamed = os.path.join(packages_dir, "StreamedPackages")
+    found = {}
     try:
         names = sorted(os.listdir(streamed))
     except OSError:
-        return out
+        names = []
     for name in names:
         m = re.match(r"^fs(20|24)-(.+)$", name)
         if not m or "-aircraft-" not in m.group(2) or _NOT_AIRCRAFT.search(m.group(2)):
             continue
-        pid = m.group(2)
-        if pid in seen:
-            continue
-        seen.add(pid)
+        found.setdefault(m.group(2), "2024" if m.group(1) == "24" else "2020")
+    local = _official_installs(packages_dir)
+    for pid, (_, sim) in local.items():
+        found.setdefault(pid, sim)
+    out = []
+    for pid, sim in found.items():
         maker = pid.split("-aircraft-")[0].replace("-", " ").title()
-        out.append(DefaultAircraft(pid, DEFAULT_NAMES.get(pid, _pretty_id(pid)), maker,
-                                   "2024" if m.group(1) == "24" else "2020"))
-    return sorted(out, key=lambda a: a.name.lower())
+        a = DefaultAircraft(pid, DEFAULT_NAMES.get(pid, _pretty_id(pid)), maker, sim)
+        if pid in local:
+            a.installed = True
+            a.size = core.tree_size(local[pid][0])
+        out.append(a)
+    return sorted(out, key=lambda a: (not a.installed, a.name.lower()))
 
 
 def installed_aircraft(packages=None, liveries=None, community=None):

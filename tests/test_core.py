@@ -284,9 +284,18 @@ class V3Tests(unittest.TestCase):
                   "fs24-microsoft-aircraft-dc3", "fs20-asobo-aircraft-l39-reno-common",
                   "fs24-someone-aircraft-new-thing", "fs24-asobo-scenery-x"):
             os.makedirs(os.path.join(streamed, n))
+        local = os.path.join(self.d, "Packages", "Official2024", "Steam", "microsoft-aircraft-dc3-temp")
+        os.makedirs(local)
+        with open(os.path.join(local, "layout.json"), "w") as fh:
+            fh.write("x" * 100)
+        os.makedirs(os.path.join(self.d, "Packages", "Official2024", "Steam", "asobo-aircraft-b737max"))
         got = {a.name: a for a in aircraft.default_aircraft(self.community)}
-        self.assertEqual(sorted(got), ["Cessna 152", "Douglas DC-3", "New Thing"])
+        self.assertEqual(sorted(got), ["Boeing 737 MAX 8", "Cessna 152", "Douglas DC-3", "New Thing"])
         self.assertEqual(got["Douglas DC-3"].maker, "Microsoft")
+        self.assertEqual((got["Douglas DC-3"].installed, got["Douglas DC-3"].size), (True, 100))
+        self.assertFalse(got["Cessna 152"].installed)
+        order = [a.name for a in aircraft.default_aircraft(self.community)]
+        self.assertEqual(order[:2], ["Boeing 737 MAX 8", "Douglas DC-3"])   # installed ones first
 
     def test_installed_aircraft_counts_liveries(self):
         from msfsmodmanager import aircraft

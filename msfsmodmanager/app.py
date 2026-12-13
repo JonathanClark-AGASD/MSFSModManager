@@ -16,6 +16,8 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 
 from . import __version__, aircraft, core, installers, storage  # noqa: E402
 from . import help as helpdoc  # noqa: E402
+from . import store  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
 try:
     from . import pictures  # needs GdkPixbuf, which the app has anyway
@@ -1232,12 +1234,20 @@ class Window(Adw.ApplicationWindow):
         by_cat = {}
         for p in self.packages:
             by_cat.setdefault(p.category, []).append(p)
+        try:
+            self.store_items = store.store_addons()
+        except Exception:   # the Store list is extra: never let it stop the tab
+            self.store_items = []
         tg = Adw.ToggleGroup()
         tg.add(Adw.Toggle(name="all", label=f"All  {len(self.packages)}"))
         for cat in core.CATEGORY_ORDER:
             if cat in by_cat:
                 tg.add(Adw.Toggle(name=cat, label=f"{cat}  {len(by_cat[cat])}"))
-        if self.addon_filter != "all" and self.addon_filter not in by_cat:
+        if self.store_items:
+            tg.add(Adw.Toggle(name="Store", label=f"MSFS Store  {len(self.store_items)}",
+                              tooltip="Add-ons from the in-sim Marketplace"))
+        if self.addon_filter not in ("all", "Store") and self.addon_filter not in by_cat or \
+                (self.addon_filter == "Store" and not self.store_items):
             self.addon_filter = "all"
         tg.set_active_name(self.addon_filter)
         tg.connect("notify::active-name", self._on_addon_cat)
@@ -1261,7 +1271,47 @@ class Window(Adw.ApplicationWindow):
                 grp.rows.append(row)
             self.addon_box.append(grp)
             self._addon_groups.append(grp)
+        if self.store_items:
+            on = sum(i.enabled for i in self.store_items)
+            grp = Adw.PreferencesGroup(
+                title="From the MSFS Store",
+                description=f"{len(self.store_items)} add-ons from the in-sim Marketplace, {on} switched on. "
+                            "The sim manages these: switch them on or off, download or remove them in "
+                            "its Content Manager.")
+            grp.category = "Store"
+            grp.rows = []
+            for it in self.store_items:
+                row = self._store_row(it)
+                grp.add(row)
+                grp.rows.append(row)
+            self.addon_box.append(grp)
+            self._addon_groups.append(grp)
         self._apply_addon_filter()
+
+    STORE_ICONS = {"SCENERY": "mlm-mark-location-symbolic", "AIRCRAFT": "mlm-airplane-symbolic",
+                   "LIVERY": "mlm-applications-graphics-symbolic"}
+
+    def _store_row(self, it):
+        if it.installed:
+            where = f"downloaded, {core.human_size(it.size)}"
+        elif it.streamed:
+            where = "streamed while you fly" + (f", {core.human_size(it.size)} kept" if it.size > 1 << 20 else "")
+        else:
+            where = "not on this PC"
+        bits = [b for b in (it.publisher, f"made for {it.made_for}" if it.made_for else "", where) if b]
+        row = Adw.ActionRow(title=GLib.markup_escape_text(it.name), title_lines=1, subtitle_lines=1,
+                            subtitle=GLib.markup_escape_text(" · ".join(bits) + f"  —  {it.id}"))
+        kind = it.content_type.upper() or ("LIVERY" if "liver" in it.id else "")
+        icon = Gtk.Image(icon_name=self.STORE_ICONS.get(kind, "mlm-package-x-generic-symbolic"), pixel_size=32,
+                         width_request=ROW_THUMB_W, height_request=min(ROW_THUMB_H, 63), margin_top=6, margin_bottom=6)
+        icon.add_css_class("dim-label")
+        row.add_prefix(icon)
+        row.add_suffix(pill("Store"))
+        row.add_suffix(pill("On") if it.enabled else pill("Off", "builtin"))
+        row.package = SimpleNamespace(title=it.name, creator=it.publisher, name=it.id)
+        if not it.enabled:
+            row.add_css_class("dim-label")
+        return row
 
     def _addon_row(self, p, extra=None, show_liveries=True):
         version = p.version if len(p.version) <= 14 else p.version[:12] + "…"

@@ -346,6 +346,31 @@ class V3Tests(unittest.TestCase):
                          [k for k, _ in storage.CATEGORIES if k in kinds])   # fixed order, not by size
         self.assertGreater(r.drive, 0)
 
+    def test_store_addons_from_content_list(self):
+        from msfsmodmanager import store
+        pk = os.path.join(self.d, "Packages")
+        prof = os.path.join(self.d, "SomeProfile")
+        os.makedirs(prof)
+        with open(os.path.join(prof, "Content.xml"), "w") as fh:
+            fh.write('<Packages>\n<Package name="fs24-asobo-aircraft-c152" active="Activated"/>\n'
+                     '<Package name="fs20-acme-kxyz-airport" active="UserDisabled"/>\n'
+                     '<Package name="fs24-acme-kxyz-airport" active="Activated"/>\n'
+                     '<Package name="fs20-4simmers-b787-10-liveries-pack" active="UserDisabled"/>\n'
+                     '<Package name="communityfs24-my-livery" active="Activated"/>\n</Packages>')
+        off = os.path.join(pk, "Official2024", "Steam", "acme-kxyz-airport")
+        os.makedirs(off)
+        with open(os.path.join(off, "manifest.json"), "w") as fh:
+            json.dump({"title": "KXYZ Example Field", "manufacturer": "Acme", "content_type": "SCENERY",
+                       "export_type": "Marketplace"}, fh)
+        items = {i.id: i for i in store.store_addons(self.community)}
+        self.assertEqual(sorted(items), ["4simmers-b787-10-liveries-pack", "acme-kxyz-airport"])
+        kxyz = items["acme-kxyz-airport"]
+        self.assertEqual((kxyz.name, kxyz.publisher, kxyz.installed, kxyz.enabled),
+                         ("KXYZ Example Field", "Acme", True, True))
+        self.assertEqual(kxyz.made_for, "MSFS 2020 and MSFS 2024")
+        b787 = items["4simmers-b787-10-liveries-pack"]
+        self.assertEqual((b787.name, b787.publisher, b787.enabled), ("B787 10 Liveries Pack", "4Simmers", False))
+
     def test_compat_tool_lookup(self):
         from msfsmodmanager import installers
         steam = os.path.join(self.d, "steam")

@@ -105,10 +105,12 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
   (kept for installs from v0.3 on), and **Use Your Own Image…** for any PNG or JPG. The image is
   cropped and scaled to the sizes MSFS uses, with a preview first. **Restore Original** puts the
   author's picture back.
-- **Aircraft pictures:** the picture button on an add-on aircraft (Aircraft tab) changes the
+- **Aircraft pictures:** the picture button on an add-on aircraft (Aircraft or Add-ons tab) changes the
   picture it shows in the app, in MSFS's Content Manager and in MSFS's aircraft selection (its
   default livery's picture), with the same choices, preview and **Restore Original**. An aircraft
   update from its developer may put their picture back.
+- On the **Add-ons** tab, the picture button on a single-livery package changes the livery's picture
+  and the package's; on other add-ons it changes the picture shown in the list and Content Manager.
 - **Maddog X settings:** the gear button on the Maddog X tab adjusts cockpit sound volumes,
   cockpit lighting, crew callouts and a few other options in the aircraft's settings file. A
   copy of the original file is kept, and a Maddog X update may reset these.

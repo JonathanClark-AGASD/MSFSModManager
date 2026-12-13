@@ -768,12 +768,6 @@ class Window(Adw.ApplicationWindow):
                 jump.add_css_class("flat")
                 jump.connect("clicked", lambda *_, a=a: self.show_liveries_for(a))
                 extra.append(jump)
-            if pictures:
-                pbtn = Gtk.Button(icon_name="mlm-insert-image-symbolic",
-                                  tooltip_text="Change the aircraft's picture (here and in MSFS)")
-                pbtn.add_css_class("flat")
-                pbtn.connect("clicked", lambda *_, p=a.package: self.change_aircraft_picture(p))
-                extra.append(pbtn)
             row = self._addon_row(a.package, extra=extra, show_liveries=False)
             row.search_text = " ".join((a.package.title, a.package.creator, a.package.name)).lower()
             grp.add(row)
@@ -878,6 +872,11 @@ class Window(Adw.ApplicationWindow):
     def change_picture(self, lv):
         if pictures is None:
             return
+        pkg = next((p for p in self.packages if p.name == lv.package), None)
+        if pkg is not None and pkg.liveries == 1:   # the package is just this livery: its picture too
+            thumb = pictures.package_thumbnail(pkg)
+            if thumb:
+                lv.extra["package_thumb"] = thumb
         PictureDialog(self, lv).present(self)
 
     def change_aircraft_picture(self, pkg):
@@ -885,9 +884,22 @@ class Window(Adw.ApplicationWindow):
             return
         subject = pictures.AircraftPicture(pkg, self.liveries)
         if not subject.targets:
-            self.toast("This aircraft has no picture files the app can change")
+            self.toast("This add-on has no picture files the app can change")
             return
         PictureDialog(self, subject).present(self)
+
+    def _package_picture_action(self, p):
+        """(tooltip, callback) for an add-on's picture button, or None when there's nothing to change."""
+        if pictures is None:
+            return None
+        if p.category == "Aircraft":
+            return "Change the aircraft's picture (here and in MSFS)", lambda: self.change_aircraft_picture(p)
+        own = [lv for lv in self.liveries if lv.package == p.name and not lv.builtin]
+        if p.category == "Liveries" and len(own) == 1:
+            return "Change the livery's picture (here and in MSFS)", lambda: self.change_picture(own[0])
+        if pictures.package_thumbnail(p):
+            return "Change the add-on's picture", lambda: self.change_aircraft_picture(p)
+        return None
 
     # ---------------- storage page
 
@@ -1210,6 +1222,12 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(pill("Disabled", "builtin"))
         if extra is not None:
             row.add_suffix(extra)
+        pick = self._package_picture_action(p)
+        if pick:
+            pbtn = Gtk.Button(icon_name="mlm-insert-image-symbolic", tooltip_text=pick[0], valign=Gtk.Align.CENTER)
+            pbtn.add_css_class("flat")
+            pbtn.connect("clicked", lambda *_, f=pick[1]: f())
+            row.add_suffix(pbtn)
         sw = Gtk.Switch(active=p.enabled, valign=Gtk.Align.CENTER,
                         tooltip_text="Loaded by MSFS" if p.enabled else "Not loaded by MSFS")
         sw.connect("state-set", lambda _s, state, p=p: self.on_toggle_addon(p, state))
@@ -1737,9 +1755,10 @@ class PictureDialog(Adw.Dialog):
         view.add_top_bar(Adw.HeaderBar())
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=6, margin_bottom=12,
                       margin_start=18, margin_end=18)
-        is_aircraft = pictures is not None and isinstance(lv, pictures.AircraftPicture)
-        cap = Gtk.Label(label="How it looks in MSFS's aircraft selection" if is_aircraft
-                        else "How it looks in the MSFS livery picker", xalign=0)
+        kind = getattr(lv, "kind", "livery")
+        cap = Gtk.Label(label={"aircraft": "How it looks in MSFS's aircraft selection",
+                               "package": "How it looks in the add-on list and MSFS's Content Manager"}.get(
+                                   kind, "How it looks in the MSFS livery picker"), xalign=0)
         cap.add_css_class("heading")
         box.append(cap)
         self.preview = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True,

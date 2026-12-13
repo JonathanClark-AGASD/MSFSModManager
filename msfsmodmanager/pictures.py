@@ -67,6 +67,14 @@ def thumbnail_targets(livery):
     texture folder, keeping its size and format."""
     if getattr(livery, "targets", None) is not None:
         return livery.targets
+    out = _livery_targets(livery)
+    pkg_thumb = (getattr(livery, "extra", None) or {}).get("package_thumb")
+    if pkg_thumb and os.path.isfile(pkg_thumb):
+        out.append(_keep_size(pkg_thumb, (412, 170)))
+    return out
+
+
+def _livery_targets(livery):
     out = []
     tdir = core._ci(livery.path, "thumbnail")
     if tdir or not livery.legacy:
@@ -111,9 +119,9 @@ def choices(livery):
     if livery.thumbnail:
         add(livery.thumbnail, "Current")
     orig = _dir(livery, "original")
-    if os.path.isdir(orig):
-        for f in sorted(os.listdir(orig)):
-            add(os.path.join(orig, f), "Original")
+    for d, _, files in sorted(os.walk(orig)):
+        for f in sorted(files):
+            add(os.path.join(d, f), "Original")
     for sub, label in ((_dir(livery, "mine"), "Your image"), (download_dir(livery.package), "From the download")):
         if os.path.isdir(sub):
             for f in sorted(os.listdir(sub)):
@@ -183,21 +191,34 @@ def _rel(pkg, path):
     return os.path.relpath(path, pkg).replace(os.sep, "/")
 
 
-def _backup(livery, targets):
+def _backup(livery, targets, pkg):
+    """Keep the author's files (by their path in the package) and which files the change wrote."""
     orig = _dir(livery, "original")
     if os.path.isdir(orig):
         return
     os.makedirs(orig)
-    manifest = []
+    existed, touched = [], []
     for path, _, _ in targets:
+        rel = _rel(pkg, path)
+        touched.append(rel)
         if os.path.isfile(path):
-            shutil.copy2(path, os.path.join(orig, os.path.basename(path)))
-            manifest.append(os.path.basename(path))
+            dst = os.path.join(orig, "files", rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(path, dst)
+            existed.append(rel)
     with open(os.path.join(orig, ".existed"), "w") as fh:
-        fh.write("\n".join(manifest))
+        fh.write("\n".join(existed))
+    with open(os.path.join(orig, ".targets"), "w") as fh:
+        fh.write("\n".join(touched))
 
 
 # ---------------------------------------------------------------- an aircraft's own picture
+
+def package_thumbnail(package):
+    """The package's own ContentInfo picture, or None."""
+    ci = core._ci(package.path, "ContentInfo", package.name)
+    return ci and next((os.path.join(ci, f) for f in os.listdir(ci) if f.lower() == "thumbnail.jpg"), None)
+
 
 class AircraftPicture:
     """An add-on aircraft's picture, handled like a livery's: the package thumbnail (the app's
@@ -207,6 +228,7 @@ class AircraftPicture:
     legacy = False
 
     def __init__(self, package, liveries=()):
+        self.kind = "aircraft" if package.category == "Aircraft" else "package"
         self.package = package.name
         self.path = package.path
         self.pkg_root = package.path       # also right when the add-on is switched off
@@ -248,10 +270,11 @@ def _aircraft_targets(package, liveries):
             seen.add(os.path.normcase(t[0]))
             targets.append(t)
 
-    ci = core._ci(pkg, "ContentInfo", package.name)
-    thumb = ci and next((os.path.join(ci, f) for f in os.listdir(ci) if f.lower() == "thumbnail.jpg"), None)
+    thumb = package_thumbnail(package)
     if thumb:
         add(_keep_size(thumb, (412, 170)))
+    if package.category != "Aircraft":     # other add-ons: just the package picture
+        return targets, []
     own = [lv for lv in liveries if lv.package == package.name and lv.builtin]
     for lv in own:                       # 2024-style aircraft: the livery that comes with it
         for t in thumbnail_targets(lv):
@@ -290,7 +313,7 @@ def apply(livery, src, community=None):
     if not targets:
         raise core.InstallError("this livery has no picture files to change")
     pkg = getattr(livery, "pkg_root", None) or os.path.join(community, livery.package)
-    _backup(livery, targets)
+    _backup(livery, targets, pkg)
     for path, (w, h), fmt in targets:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".mlm-tmp"
@@ -307,15 +330,23 @@ def restore(livery, community=None):
     if not os.path.isdir(orig):
         return
     pkg = getattr(livery, "pkg_root", None) or os.path.join(community, livery.package)
-    existed = set(core.read_text(os.path.join(orig, ".existed")).split())
+    existed = set(core.read_text(os.path.join(orig, ".existed")).splitlines())
+    recorded = core.read_text(os.path.join(orig, ".targets")).splitlines()
     touched = []
-    for path, _, _ in thumbnail_targets(livery):
-        name = os.path.basename(path)
-        if name in existed:
-            shutil.copy2(os.path.join(orig, name), path)
-        elif os.path.exists(path):
-            os.remove(path)
-        touched.append(_rel(pkg, path))
+    for rel in recorded or [_rel(pkg, p) for p, _, _ in thumbnail_targets(livery)]:
+        path = os.path.join(pkg, rel)
+        if rel in existed:
+            src = os.path.join(orig, "files", rel)
+        elif os.path.basename(rel) in existed:      # backups from before per-path keeping
+            src = os.path.join(orig, os.path.basename(rel))
+        else:
+            src = None
+        if src and os.path.isfile(src):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            shutil.copy2(src, path)
+        elif not src and os.path.exists(path):
+            os.remove(path)                          # a file the change added
+        touched.append(rel)
     core.update_layout_files(pkg, touched)
     shutil.rmtree(orig)
 
@@ -342,3 +373,6 @@ def keep_download_images(root, claimed, packages):
         os.makedirs(dst)
         for i, p in enumerate(imgs[:24]):
             shutil.copy2(p, os.path.join(dst, f"{i:02d}-{os.path.basename(p)}"))
+
+
+PackagePicture = AircraftPicture   # same thing for any add-on: kind says which

@@ -411,16 +411,19 @@ class PictureTests(unittest.TestCase):
 
     def test_aircraft_picture_2020_style(self):
         cfg = '[FLTSIM.0]\ntitle="A"\ntexture=""\n\n[FLTSIM.1]\ntitle="B"\ntexture="red"\n'
-        pkg = make_pkg(self.community, "my-aircraft", extra_files={"SimObjects/Airplanes/MyJet/aircraft.cfg": cfg})
+        pkg = make_pkg(self.community, "my-aircraft", extra_files={"SimObjects/Airplanes/MyJet/aircraft.cfg": cfg,
+                                                                   "SimObjects/Airplanes/MyJet2/aircraft.cfg": cfg})
         ci = self.png(os.path.join(pkg, "ContentInfo", "my-aircraft", "Thumbnail.jpg"), 412, 170)
         main = self.png(os.path.join(pkg, "SimObjects", "Airplanes", "MyJet", "texture", "thumbnail.jpg"), 1618, 582)
         red = self.png(os.path.join(pkg, "SimObjects", "Airplanes", "MyJet", "texture.red", "thumbnail.jpg"), 1618, 582)
+        main2 = self.png(os.path.join(pkg, "SimObjects", "Airplanes", "MyJet2", "texture", "thumbnail.jpg"),
+                         1618, 582, (20, 20, 20))   # same file name as MyJet's, different picture
         core.write_layout(pkg)
         package = next(p for p in core.scan_packages(self.community) if p.name == "my-aircraft")
         subject = self.pictures.AircraftPicture(package, core.scan(self.community))
-        self.assertEqual([t[0] for t in subject.targets], [ci, main])   # not the second livery
+        self.assertEqual([t[0] for t in subject.targets], [ci, main, main2])   # not the second livery
         self.assertIn((red, "From the aircraft"), self.pictures.choices(subject))
-        before = rb(main), rb(red)
+        before = rb(main), rb(red), rb(main2)
         own = self.pictures.add_own_image(subject, self.png(os.path.join(self.d, "mine.png"), 1000, 400, (0, 0, 250)))
         self.pictures.apply(subject, own)
         self.assertNotEqual(rb(main), before[0])
@@ -428,7 +431,22 @@ class PictureTests(unittest.TestCase):
         self.assertEqual(self.GdkPixbuf.Pixbuf.get_file_info(ci)[1:], (412, 170))
         self.assertEqual(core.layout_problems(pkg), [])
         self.pictures.restore(subject)
-        self.assertEqual(rb(main), before[0])
+        self.assertEqual((rb(main), rb(red), rb(main2)), before)   # each its own original back
+        self.assertEqual(core.layout_problems(pkg), [])
+
+    def test_single_livery_package_picture(self):
+        pkg, lv = self.livery()
+        ci = self.png(os.path.join(pkg, "ContentInfo", "my-livery", "Thumbnail.jpg"), 412, 170)
+        core.write_layout(pkg)
+        lv.extra["package_thumb"] = ci
+        before = rb(ci)
+        own = self.pictures.add_own_image(lv, self.png(os.path.join(self.d, "mine.png"), 900, 500, (9, 9, 9)))
+        self.pictures.apply(lv, own)
+        self.assertNotEqual(rb(ci), before)
+        self.assertEqual(self.GdkPixbuf.Pixbuf.get_file_info(ci)[1:], (412, 170))
+        lv.extra.pop("package_thumb")       # restore follows what was changed, not what's asked now
+        self.pictures.restore(lv)
+        self.assertEqual(rb(ci), before)
         self.assertEqual(core.layout_problems(pkg), [])
 
     def test_download_images_kept_as_choices(self):

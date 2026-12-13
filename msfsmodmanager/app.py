@@ -311,14 +311,15 @@ class Window(Adw.ApplicationWindow):
         self.toasts.set_child(view)
 
         hb = Adw.HeaderBar()
-        add = Gtk.Button(label="Install…", tooltip_text="Install liveries and add-ons from downloads (.zip, .rar, .7z)")
+        install_menu = Gio.Menu()
+        install_menu.append("Run Windows Installer…", "win.run-installer")
+        add = Adw.SplitButton(label="Install…", menu_model=install_menu,
+                              tooltip_text="Install liveries and add-ons from downloads (.zip, .rar, .7z)",
+                              dropdown_tooltip="More ways to install, such as a Windows installer (.exe or .msi)")
         add.add_css_class("suggested-action")
         add.connect("clicked", self.on_add)
         hb.pack_start(add)
-        run = Gtk.Button(tooltip_text="Run an add-on's Windows installer (.exe or .msi) inside MSFS's own Proton prefix")
-        run.set_child(Adw.ButtonContent(icon_name="mlm-system-run-symbolic", label="Run Windows Installer…"))
-        run.connect("clicked", lambda *_: self.run_installer())
-        hb.pack_start(run)
+        self.install_button = add
         menu = Gio.Menu()
         menu.append("Refresh", "win.refresh")
         menu.append("Preferences", "win.preferences")
@@ -349,8 +350,8 @@ class Window(Adw.ApplicationWindow):
         self.banner.connect("button-clicked", self.on_banner)
         view.add_top_bar(self.banner)
 
-        self.stack.add_titled_with_icon(self._build_all_page(), "all", "All Liveries", "mlm-list-symbolic")
         self.stack.add_titled_with_icon(self._build_aircraft_page(), "aircraft", "Aircraft", "mlm-airplane-symbolic")
+        self.stack.add_titled_with_icon(self._build_all_page(), "all", "Liveries", "mlm-list-symbolic")
         self.stack.add_titled_with_icon(self._build_addons_page(), "addons", "Add-ons", "mlm-addon-symbolic")
         self.stack.add_titled_with_icon(self._build_storage_page(), "storage", "Storage",
                                         "mlm-drive-harddisk-symbolic")
@@ -692,7 +693,7 @@ class Window(Adw.ApplicationWindow):
                                    description="Aircraft installed in your Community folder.")
         if not mine:
             grp.add(Adw.ActionRow(title="No add-on aircraft yet",
-                                  subtitle="Use Install Aircraft… for a download, or Run Windows Installer… "
+                                  subtitle="Use Install… for a download, or the arrow next to it → Run Windows Installer… "
                                            "for aircraft that come as an installer"))
         for a in mine:
             extra = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
@@ -1071,7 +1072,7 @@ class Window(Adw.ApplicationWindow):
         return row
 
     def jump_to_package(self, name):
-        """Open an add-on where it's managed (Aircraft, Maddog X / All Liveries, or Add-ons) and
+        """Open an add-on where it's managed (Aircraft, Liveries or Add-ons) and
         point it out."""
         p = next((p for p in self.packages if p.name == name), None)
         if p is None:
@@ -2048,7 +2049,7 @@ class HelpDialog(Adw.Dialog):
                                    "or choose the folder in Preferences."))
         if prefix:
             box.append(self._label("<b>Run a Windows installer in the sim's prefix</b> "
-                                   "(or use <b>Run Windows Installer…</b> at the top of the window)"))
+                                   "(or use the arrow next to <b>Install…</b> → <b>Run Windows Installer…</b>)"))
             box.append(self._code(f"protontricks-launch --appid {core.STEAM_APPID} ~/Downloads/Setup.exe"))
         return box
 
@@ -2361,6 +2362,8 @@ class App(Adw.Application):
                 tg.set_active_name(core.MADDOG_AIRCRAFT)
         elif self.page:
             win.stack.set_visible_child_name(self.page)
+        if os.environ.get("MLM_INSTALL_MENU"):  # screenshot testing: open the Install dropdown
+            GLib.timeout_add(1200, lambda: (win.install_button.popup(), False)[1])
         if os.environ.get("MLM_VARIANT"):  # screenshot testing: a Maddog variant filter
             win.variant_group.set_active_name(os.environ["MLM_VARIANT"])
         if os.environ.get("MLM_PREFS"):  # screenshot testing

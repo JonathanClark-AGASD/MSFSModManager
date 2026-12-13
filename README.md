@@ -10,16 +10,16 @@ liveries and add-ons when the sim runs through Steam and Proton.
 Drop a downloaded `.zip`, `.rar` or `.7z` on the window. The app finds the package inside,
 checks it, fixes its file list if the author's is wrong and puts it in your Community folder.
 
-- **All Liveries** tab: every livery in Community, with a filter for each aircraft. Choosing
-  **Maddog X** adds MD-82 / MD-83 / MD-88 filters; this replaces the Fly the Maddog X's own livery
-  manager, which doesn't run under Proton.
 - **Aircraft** tab: your add-on aircraft with their livery counts, plus the stock aircraft MSFS has
   downloaded to your PC (MSFS streams its built-in aircraft, so only those appear).
+- **Liveries** tab: every livery in Community, with a filter for each aircraft. Choosing
+  **Maddog X** adds MD-82 / MD-83 / MD-88 filters; this replaces the Fly the Maddog X's own livery
+  manager, which doesn't run under Proton.
 - **Storage** tab: how much space Flight Simulator takes on this PC in total, split by kind (add-on
   aircraft, liveries, other add-ons, stock aircraft, other sim content, streamed and rolling cache,
   the game itself), then every item biggest first. Also shows free space on the drive.
 - **Picture size:** Small, Medium or Large pictures in the lists. Switch it under
-  the search field at the top right of the All Liveries, Aircraft and Add-ons tabs, or from
+  the search field at the top right of the Aircraft, Liveries and Add-ons tabs, or from
   the menu.
 - **Search** on every tab: by livery name, registration, airline, package, aircraft or maker.
 - Each livery shows how much space it takes, with a total per aircraft.
@@ -37,7 +37,7 @@ checks it, fixes its file list if the author's is wrong and puts it in your Comm
   add-on brings its own name back.
 - **Pictures for any add-on:** scenery and other add-ons get a picture too, even when they came
   without one (it's added where the sim's Content Manager looks for it).
-- **Install…** and **Run Windows Installer…** sit in the header bar, so they're there on every tab.
+- **Install…** sits at the top left on every tab; its arrow holds **Run Windows Installer…**.
 - **Storage → jump:** the arrow on an add-on in the Storage list opens it where it's managed,
   highlighted.
 - **Help** (menu, or F1): how to install each kind of add-on by hand, with this PC's own Community
@@ -143,7 +143,7 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
 ## Windows installers
 
 Some add-ons only come as Windows installers (Navigraph, FSUIPC, PMDG, Orbx and others).
-**Run Windows Installer…** (in the header bar) runs one inside MSFS 2024's own Proton
+**Run Windows Installer…** (the arrow next to Install…, or the menu) runs one inside MSFS 2024's own Proton
 prefix, the same Windows setup the sim runs in, so it installs where the sim expects. It uses
 `protontricks` when it's installed, otherwise the Proton build Steam uses for MSFS. Pick a `.exe`,
 a `.msi`, or a `.zip` that contains one; the app asks before running it.

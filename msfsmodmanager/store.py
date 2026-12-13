@@ -31,6 +31,7 @@ class StoreItem:
     streamed: bool = False        # parts kept in StreamedPackages
     size: int = 0
     content_type: str = ""
+    path: str = ""                # its folder in an Official folder, when downloaded
 
     @property
     def enabled(self):
@@ -118,6 +119,7 @@ def store_addons(community=None):
                 it.publisher = str(m.get("manufacturer") or m.get("creator") or it.publisher).strip()
                 it.content_type = str(m.get("content_type") or "")
             it.installed = True
+            it.path = d
             it.size = core.tree_size(d)
         for pre in ("fs24-", "fs20-"):
             s = os.path.join(packages_dir, "StreamedPackages", pre + pid)

@@ -109,8 +109,20 @@ and more. Often several gigabytes.
 Inside the package: a `scenery` folder (and often `ContentInfo`).
 
 1. Copy the package folder into Community.
-2. Two add-ons for the same airport conflict. Keep one, or switch the other off by moving it out
-   of Community.
+2. Keep only one copy of each airport (see below).
+
+### Duplicate airports
+
+Two add-ons for the same airport, or a Community add-on for an airport you also have from the
+MSFS Store, are the usual cause of GSX and scenery trouble: missing or doubled buildings,
+taxiways floating or sunk into the ground, gates GSX can't find. MSFS loads every copy, and they
+fight over the same ground. This happens easily with a freeware and a payware version of the
+same airport, or an old version left next to a new one with a different folder name.
+
+Keep one copy of each airport on. MSFS 24 Mod Manager reads the airport codes (ICAO) from each
+scenery add-on and lists duplicates under **Add-ons → Conflicts**; **Keep This One** switches the
+other copies off. A copy from the MSFS Store can only be switched off in the sim's Content
+Manager.
 
 ### Toolbar panels, utilities and mods
 

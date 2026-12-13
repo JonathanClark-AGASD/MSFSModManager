@@ -16,7 +16,8 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 
 from . import __version__, aircraft, core, installers, storage  # noqa: E402
 from . import help as helpdoc  # noqa: E402
-from . import companions, convert, names, store  # noqa: E402
+from . import airports, companions, convert, names, store  # noqa: E402
+from dataclasses import replace as dc_replace  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 try:
@@ -74,6 +75,7 @@ CSS = b"""
 .tag.legacy { background: alpha(@warning_bg_color, 0.25); color: @warning_color; }
 .tag.converted { background: alpha(@success_bg_color, 0.25); color: @success_color; }
 .tag.beta { background: alpha(@accent_bg_color, 0.25); color: @accent_color; }
+.conflict-tag { padding: 0; min-height: 0; background: none; }
 .tag.only2024 { background: alpha(@purple_3, 0.22); color: mix(@purple_4, @window_fg_color, 0.35); }
 .row-thumb { border-radius: 6px; }
 .drop-hint { border: 2px dashed alpha(@accent_color, 0.6); border-radius: 18px;
@@ -1363,6 +1365,9 @@ class Window(Adw.ApplicationWindow):
         side, self.addon_search = self._search_side("Search add-ons", self._apply_addon_filter)
         bar.append(side)
         page.append(bar)
+        self.conflict_banner = Adw.Banner(button_label="Show Conflicts")
+        self.conflict_banner.connect("button-clicked", lambda *_: self._select_addon_cat("Conflicts"))
+        page.append(self.conflict_banner)
         self.addon_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                  margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
         page.append(Gtk.ScrolledWindow(child=Adw.Clamp(child=self.addon_box, maximum_size=1000), vexpand=True))
@@ -1384,6 +1389,16 @@ class Window(Adw.ApplicationWindow):
         except Exception:   # the Store list is extra: never let it stop the tab
             self.store_items = []
         try:
+            self.conflicts = airports.find_conflicts(self.packages, self.store_items)
+        except Exception:   # the conflict check is extra too
+            traceback.print_exc()
+            self.conflicts = []
+        self._conflict_paths = airports.conflicts_by_path(self.conflicts)
+        self._conflict_store = {}
+        for c in self.conflicts:
+            for it in c.store:
+                self._conflict_store.setdefault(it.id, []).append(c)
+        try:
             self.programs, self.programs_error = companions.read(), ""
         except core.InstallError as e:
             self.programs, self.programs_error = [], str(e)
@@ -1391,6 +1406,10 @@ class Window(Adw.ApplicationWindow):
         entries += [{"key": cat, "label": cat, "count": len(by_cat[cat]),
                      "icon": self.CATEGORY_ICONS.get(cat, "mlm-package-x-generic-symbolic")}
                     for cat in core.CATEGORY_ORDER if cat in by_cat]
+        if self.conflicts:
+            entries.append({"key": "Conflicts", "label": "Conflicts", "count": len(self.conflicts),
+                            "icon": "mlm-dialog-warning-symbolic",
+                            "tooltip": "Airports installed more than once"})
         entries.append({"key": "Programs", "label": "Side Programs", "count": len(self.programs),
                         "icon": "mlm-application-x-executable-symbolic", "header": "With the sim"})
         if self.store_items:
@@ -1418,6 +1437,7 @@ class Window(Adw.ApplicationWindow):
                 grp.rows.append(row)
             self.addon_box.append(grp)
             self._addon_groups.append(grp)
+        self._conflict_groups()
         self.addon_box.append(self._programs_group())
         if self.store_items:
             on = sum(i.enabled for i in self.store_items)
@@ -1545,6 +1565,8 @@ class Window(Adw.ApplicationWindow):
                          width_request=ROW_THUMB_W, height_request=min(ROW_THUMB_H, 63), margin_top=6, margin_bottom=6)
         icon.add_css_class("dim-label")
         row.add_prefix(icon)
+        if it.id in getattr(self, "_conflict_store", {}):
+            row.add_suffix(self._conflict_tag(self._conflict_store[it.id]))
         row.add_suffix(pill("Store"))
         row.add_suffix(pill("On") if it.enabled else pill("Off", "builtin"))
         row.package = SimpleNamespace(title=it.name, creator=it.publisher, name=it.id)
@@ -1577,6 +1599,8 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(only2024_pill())
         if not p.enabled:
             row.add_suffix(pill("Disabled", "builtin"))
+        if p.path in getattr(self, "_conflict_paths", {}):
+            row.add_suffix(self._conflict_tag(self._conflict_paths[p.path], p))
         if extra is not None:
             row.add_suffix(extra)
         pick = self._package_picture_action(p)
@@ -1619,7 +1643,138 @@ class Window(Adw.ApplicationWindow):
                 hit = not q or q in p.title.lower() or q in p.creator.lower() or q in p.name.lower()
                 row.set_visible(hit)
                 any_visible |= hit
-            grp.set_visible(any_visible and self.addon_filter in ("all", grp.category))
+            if not grp.rows:            # a heading-only group (the Conflicts intro)
+                any_visible = True
+            shown_in = (grp.category,) if grp.category == "Conflicts" else ("all", grp.category)
+            grp.set_visible(any_visible and self.addon_filter in shown_in)
+        banner = getattr(self, "conflict_banner", None)
+        if banner is not None:
+            n = len(getattr(self, "conflicts", []))
+            if n == 1:
+                c = self.conflicts[0]
+                banner.set_title(f"{c.icao} is installed more than once. Duplicate airports cause scenery "
+                                 "and GSX problems")
+            elif n:
+                banner.set_title(f"{n} airports are installed more than once. Duplicate airports cause "
+                                 "scenery and GSX problems")
+            banner.set_revealed(bool(n) and self.addon_filter != "Conflicts")
+
+    # ---------------- scenery conflicts (duplicate airports)
+
+    @staticmethod
+    def _airport_label(c):
+        return c.icao + (f" · {c.name}" if c.name and c.name.upper() != c.icao else "")
+
+    def _conflict_tag(self, conflicts, p=None):
+        """A warning tag for a row whose airport another enabled add-on also has. Opens Conflicts."""
+        icaos = ", ".join(c.icao for c in conflicts[:3]) + ("…" if len(conflicts) > 3 else "")
+        others = []
+        for c in conflicts:
+            others += [q.title for q in c.packages if q is not p] + [f"{it.name} (MSFS Store)" for it in c.store]
+        box = Gtk.Box(spacing=4)
+        box.add_css_class("tag")
+        box.add_css_class("legacy")
+        box.append(Gtk.Image(icon_name="mlm-dialog-warning-symbolic", pixel_size=12))
+        box.append(Gtk.Label(label=f"Duplicate {icaos}"))
+        btn = Gtk.Button(child=box, valign=Gtk.Align.CENTER,
+                         tooltip_text="Also installed: " + "; ".join(dict.fromkeys(others))
+                                      + ". Click to choose which one to keep.")
+        btn.add_css_class("flat")
+        btn.add_css_class("conflict-tag")
+        btn.connect("clicked", lambda *_: self._select_addon_cat("Conflicts"))
+        return btn
+
+    def _conflict_groups(self):
+        if not self.conflicts:
+            return
+        intro = Adw.PreferencesGroup(
+            title="Duplicate airports",
+            description="These airports come from more than one add-on. MSFS loads them all, and the copies "
+                        "fight over the same ground: missing or doubled buildings, floating or sunken "
+                        "taxiways, and GSX working on the wrong layout. Keep one copy of each airport on. "
+                        "Keep This One switches the others off; switch them back on any time under Scenery.")
+        intro.category, intro.rows = "Conflicts", []
+        self.addon_box.append(intro)
+        self._addon_groups.append(intro)
+        for c in self.conflicts:
+            n = len(c.packages)
+            where = (f"In {n} add-ons in your Community folders" if not c.store else
+                     "In your Community folder" + (f" ({n} add-ons)" if n > 1 else "") + " and from the MSFS Store")
+            grp = Adw.PreferencesGroup(title=GLib.markup_escape_text(self._airport_label(c)),
+                                       description=GLib.markup_escape_text(where))
+            grp.category, grp.rows = "Conflicts", []
+            for p in c.packages:
+                folder = core.COMMUNITY2024 if p.only2024 else "Community"
+                bits = [b for b in (p.creator[:40], f"v{p.version}" if p.version else "", folder) if b]
+                row = Adw.ActionRow(title=GLib.markup_escape_text(p.title), title_lines=1, subtitle_lines=1,
+                                    subtitle=GLib.markup_escape_text(" · ".join(bits) + f"  —  {p.name}"))
+                icon = Gtk.Image(icon_name=self.CATEGORY_ICONS["Scenery"], pixel_size=24, margin_start=6)
+                icon.add_css_class("dim-label")
+                row.add_prefix(icon)
+                if p.only2024:
+                    row.add_suffix(only2024_pill())
+                row.add_suffix(self._keep_button(c, p, f"Keep {p.title} and switch the other copies off"))
+                row.package = p
+                grp.add(row)
+                grp.rows.append(row)
+            for it in c.store:
+                row = Adw.ActionRow(title=GLib.markup_escape_text(it.name), title_lines=1, subtitle_lines=1,
+                                    subtitle=GLib.markup_escape_text(
+                                        " · ".join(b for b in (it.publisher, "managed by the sim") if b)
+                                        + f"  —  {it.id}"))
+                icon = Gtk.Image(icon_name=self.CATEGORY_ICONS["Scenery"], pixel_size=24, margin_start=6)
+                icon.add_css_class("dim-label")
+                row.add_prefix(icon)
+                row.add_suffix(pill("Store"))
+                row.add_suffix(self._keep_button(c, it, "Keep the MSFS Store copy and switch the Community "
+                                                        "copies off"))
+                row.package = SimpleNamespace(title=it.name, creator=it.publisher, name=it.id)
+                grp.add(row)
+                grp.rows.append(row)
+            self.addon_box.append(grp)
+            self._addon_groups.append(grp)
+
+    def _keep_button(self, conflict, keep, tip):
+        btn = Gtk.Button(label="Keep This One", valign=Gtk.Align.CENTER, tooltip_text=tip)
+        btn.connect("clicked", lambda *_: self.keep_airport(conflict, keep))
+        return btn
+
+    def keep_airport(self, conflict, keep):
+        """Keep one copy of a duplicated airport: switch the other Community copies off with the
+        normal on/off move (so profiles see it), with Undo. Store copies are the sim's to switch."""
+        switched, failed = [], []
+        for p in conflict.packages:
+            if p is keep:
+                continue
+            try:
+                switched.append(dc_replace(p, path=core.set_enabled(p, False), enabled=False))
+            except (core.InstallError, OSError) as e:
+                failed.append(f"{p.title}: {e}")
+        kept = keep.name if keep in conflict.store else keep.title
+        if failed:
+            self.toast("Couldn't switch off " + "; ".join(failed))
+        if switched:
+            msg = f"Kept {kept} for {conflict.icao}, switched off " + ", ".join(p.title for p in switched)
+            if keep not in conflict.store and conflict.store:
+                msg += ". The MSFS Store copy is still on: switch it off in the sim's Content Manager"
+            elif core.sim_running():
+                msg += ". Restart MSFS to apply"
+            t = Adw.Toast(title=GLib.markup_escape_text(msg), button_label="Undo", timeout=10)
+
+            def on_undo(*_):
+                for p in switched:
+                    try:
+                        core.set_enabled(p, True)
+                    except (core.InstallError, OSError) as e:
+                        self.toast(f"Couldn't switch {p.title} back on: {e}")
+                self.refresh()
+            t.connect("button-clicked", on_undo)
+            self.toasts.add_toast(t)
+        elif not failed and conflict.store:
+            store_names = ", ".join(it.name for it in conflict.store)
+            self.toast(f"To keep {kept}, switch {store_names} off in the sim's Content Manager: "
+                       "the app can't switch MSFS Store items")
+        GLib.idle_add(lambda: (self.refresh(), False)[1])
 
     def on_toggle_addon(self, p, state):
         if state == p.enabled:
@@ -2596,6 +2751,14 @@ class App(Adw.Application):
         if os.environ.get("MLM_ADDON_FILTER"):  # screenshot testing: an Add-ons filter
             win.addon_filter = os.environ["MLM_ADDON_FILTER"]
             win._fill_addons()
+        if os.environ.get("MLM_KEEP"):  # screenshot testing: Keep This One on a conflict (scratch sims only)
+            want = os.environ["MLM_KEEP"]
+            for c in win.conflicts:
+                keep = next((x for x in c.packages + c.store if getattr(x, "name", "") == want
+                             or getattr(x, "id", "") == want), None)
+                if keep is not None:
+                    win.keep_airport(c, keep)
+                    break
         if os.environ.get("MLM_ADD_PROGRAM"):  # screenshot testing
             AddProgramDialog(win).present(win)
         if os.environ.get("MLM_RENAME"):  # screenshot testing: rename dialog for a package

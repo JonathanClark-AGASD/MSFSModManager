@@ -37,6 +37,10 @@ Every tab has a side menu on the left for what it lists.
   side menu for each kind, search, an on/off switch and a remove button. Under **With the sim**:
   **MSFS Store** lists what you have from the in-sim Marketplace (maker, made for 2020 or 2024, on
   or off, downloaded or streamed; read-only, the sim manages those).
+- **Duplicate airports** (Add-ons tab): scenery add-ons that bring the same airport (read from the
+  airport codes in their scenery files), or a Community airport you also have from the MSFS Store,
+  are marked, and **Conflicts** lists them with **Keep This One** to switch the other copies off.
+  Duplicates are the usual cause of GSX and scenery problems.
 - **Side Programs** (Add-ons tab): the Windows programs MSFS starts with it (its `exe.xml`), such as
   CabinSim, CrossCheck or an aircraft's helper app. Switch one off, take it off the list, or
   **Add Program…** from the ones installed in the sim's Windows setup. **Launch** starts one right
@@ -176,6 +180,7 @@ msfs-mod-manager FILE...                        # open the app and install these
 
 - `msfsmodmanager/core.py`: finding the sim, scanning, detecting, installing, removing.
 - `msfsmodmanager/ktx.py`: DDS to KTX2 rewrap.
+- `msfsmodmanager/airports.py`: airport codes from scenery BGL files, duplicate airports.
 - `msfsmodmanager/app.py`: the GTK4/libadwaita interface.
 - `msfs-mod-manager`: the launcher and command line.
 

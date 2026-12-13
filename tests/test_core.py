@@ -975,6 +975,165 @@ class PictureTests(unittest.TestCase):
 
 
 
+def make_bgl(path, airports, junk_record=True):
+    """Minimal BGL with one airport section. airports: [(ICAO, name, record id 0x56 or 0x113)]."""
+    from msfsmodmanager.airports import encode_ident
+    recs = b""
+    for icao, name, rid in airports:
+        ident_at, shift, fixed = {0x56: (0x28, 5, 0x44), 0x113: (0x4C, 6, 0x5C)}[rid]
+        body = bytearray(fixed)
+        struct.pack_into("<I", body, ident_at, (encode_ident(icao) << shift) | 1)
+        other = struct.pack("<HI", 0x33, 12) + bytes(6)                  # some subrecord first
+        raw = name.encode() + b"\0"
+        sub = other + struct.pack("<HI", 0x19, 6 + len(raw)) + raw
+        rec = body + sub
+        struct.pack_into("<HI", rec, 0, rid, len(rec))
+        recs += bytes(rec)
+    if junk_record:                                                       # not an airport (e.g. 0xE8)
+        recs += struct.pack("<HI", 0xE8, 16) + bytes(10)
+    nrec = len(airports) + junk_record
+    head = bytearray(0x38)
+    head[:4] = b"\x01\x02\x92\x19"
+    struct.pack_into("<I", head, 4, 0x38)
+    struct.pack_into("<I", head, 0x14, 2)
+    sec_off = 0x38 + 40
+    rec_off = sec_off + 16
+    table = struct.pack("<5I", 0x65, 1, 0, 0, 0)                          # an unrelated section
+    table += struct.pack("<5I", 0x03, 1, 1, sec_off, 16)
+    sub = struct.pack("<4I", 0x1234, nrec, rec_off, len(recs))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(bytes(head) + table + sub + recs)
+
+
+def make_airport_pkg(parent, name, airports, title=None, bgl="scenery/world/airport.bgl"):
+    pkg = make_pkg(parent, name, extra_files={"scenery/readme.txt": "x"})
+    with open(os.path.join(pkg, "manifest.json"), "w") as fh:
+        json.dump({"title": title or name, "content_type": "SCENERY", "package_version": "1.0.0"}, fh)
+    if airports is not None:
+        make_bgl(os.path.join(pkg, bgl), airports)
+    return pkg
+
+
+class AirportTests(unittest.TestCase):
+    """Duplicate airports: ICAO codes from BGL airport records, conflicts between enabled add-ons."""
+
+    def setUp(self):
+        from msfsmodmanager import airports
+        self.airports = airports
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.packages = os.path.join(self.d, "Packages")
+        self.community = os.path.join(self.packages, "Community")
+        self.c24 = os.path.join(self.packages, "Community2024")
+        os.makedirs(self.community)
+        os.makedirs(self.c24)
+        self._saved = (core.CONFIG_HOME, core.SETTINGS_FILE, core.DATA_HOME, core._community_cache,
+                       airports.CACHE_FILE, airports._cache)
+        core.CONFIG_HOME = os.path.join(self.d, "config")
+        core.SETTINGS_FILE = os.path.join(core.CONFIG_HOME, "settings.json")
+        core.DATA_HOME = os.path.join(self.d, "data")
+        core._community_cache = self.community
+        airports.CACHE_FILE = os.path.join(self.d, "cache", "airports.json")
+        airports._cache = None
+
+    def tearDown(self):
+        (core.CONFIG_HOME, core.SETTINGS_FILE, core.DATA_HOME, core._community_cache,
+         self.airports.CACHE_FILE, self.airports._cache) = self._saved
+        self.tmp.cleanup()
+
+    def test_reads_icao_and_name_from_both_record_kinds(self):
+        bgl = os.path.join(self.d, "x.bgl")
+        make_bgl(bgl, [("LIPZ", "Marco Polo", 0x113), ("K1G4", "Grand Canyon West", 0x56)])
+        self.assertEqual(self.airports.bgl_airports(bgl), {"LIPZ": "Marco Polo", "K1G4": "Grand Canyon West"})
+
+    def test_bad_files_give_nothing(self):
+        for i, data in enumerate((b"", b"not a bgl at all", b"\x01\x02\x92\x19" + b"\xff" * 80)):
+            path = os.path.join(self.d, f"bad{i}.bgl")
+            with open(path, "wb") as fh:
+                fh.write(data)
+            self.assertEqual(self.airports.bgl_airports(path), {})
+        good = os.path.join(self.d, "good.bgl")
+        make_bgl(good, [("EGLL", "Heathrow", 0x56)])
+        with open(good, "r+b") as fh:                  # cut off in the middle of the record
+            fh.truncate(os.path.getsize(good) - 40)
+        self.assertLessEqual(set(self.airports.bgl_airports(good)), {"EGLL"})
+
+    def test_package_airports_bgl_wins_and_name_fallback(self):
+        a = make_airport_pkg(self.community, "acme-airport-lipz-venice", [("LIPZ", "Venice", 0x113)])
+        self.assertEqual(self.airports.package_airports(a), {"LIPZ": "Venice"})
+        # BGLs without an airport record (landmarks): nothing, even with an ICAO-looking name
+        b = make_airport_pkg(self.community, "acme-airport-kpit-bridges", [], title="KPIT bridges")
+        self.assertEqual(self.airports.package_airports(b), {})
+        # no BGL at all (Store packages keep theirs in .fsarchive): folder name and title
+        c = make_airport_pkg(self.community, "bredok-kpit", None, title="KPIT Pittsburgh International Airport")
+        self.assertEqual(self.airports.package_airports(c, "KPIT Pittsburgh International Airport", "SCENERY"),
+                         {"KPIT": ""})
+        self.assertEqual(self.airports.icao_from_names("someone-airport-egll-heathrow"), ["EGLL"])
+        self.assertEqual(self.airports.icao_from_names("x-pack", "MEGA PACK of HDR Clouds", "SCENERY"), [])
+        self.assertEqual(self.airports.icao_from_names("liveries", "KLM PACK", "LIVERY"), [])
+
+    def test_cache_follows_changes(self):
+        pkg = make_airport_pkg(self.community, "acme-airport-lipz", [("LIPZ", "Venice", 0x56)])
+        self.assertEqual(self.airports.package_airports(pkg), {"LIPZ": "Venice"})
+        self.airports.save_cache()
+        self.airports._cache = None                     # a new start reads the file
+        self.assertEqual(self.airports.package_airports(pkg), {"LIPZ": "Venice"})
+        make_bgl(os.path.join(pkg, "scenery", "world", "airport.bgl"), [("LIPH", "Treviso", 0x56)])
+        os.utime(os.path.join(pkg, "layout.json"), (1, 1))     # an update rewrites layout.json
+        self.assertEqual(self.airports.package_airports(pkg), {"LIPH": "Treviso"})
+
+    def test_conflicts_between_enabled_community_add_ons(self):
+        make_airport_pkg(self.community, "acme-airport-lipz", [("LIPZ", "Venice", 0x113)])
+        make_airport_pkg(self.c24, "other-airport-lipz", [("LIPZ", "", 0x56), ("LIPH", "", 0x56)])
+        make_airport_pkg(self.community, "acme-airport-liph", [("LIPH", "Treviso", 0x56)])
+        make_airport_pkg(self.community, "solo-airport-egll", [("EGLL", "Heathrow", 0x56)])
+        make_pkg(self.community, "some-livery", extra_files={"SimObjects/Airplanes/X/livery.cfg": "x"})
+        pk = core.scan_packages(self.community)
+        conflicts = self.airports.find_conflicts(pk)
+        self.assertEqual([c.icao for c in conflicts], ["LIPH", "LIPZ"])
+        lipz = conflicts[1]
+        self.assertEqual(lipz.name, "Venice")
+        self.assertEqual(sorted(p.name for p in lipz.packages), ["acme-airport-lipz", "other-airport-lipz"])
+        by_path = self.airports.conflicts_by_path(conflicts)
+        self.assertEqual(len(by_path[os.path.join(self.c24, "other-airport-lipz")]), 2)
+        # keep one: switching the other off (the normal on/off move) ends the conflict
+        other = next(p for p in lipz.packages if p.name == "other-airport-lipz")
+        core.set_enabled(other, False)
+        self.assertEqual(self.airports.find_conflicts(core.scan_packages(self.community)), [])
+
+    def test_no_conflicts_no_warnings(self):
+        make_airport_pkg(self.community, "acme-airport-lipz", [("LIPZ", "Venice", 0x113)])
+        make_airport_pkg(self.community, "acme-airport-liph", [("LIPH", "Treviso", 0x56)])
+        self.assertEqual(self.airports.find_conflicts(core.scan_packages(self.community)), [])
+
+    def test_conflict_with_msfs_store_copy(self):
+        from msfsmodmanager import store
+        prof = os.path.join(self.d, "SomeProfile")
+        os.makedirs(prof)
+        with open(os.path.join(prof, "Content.xml"), "w") as fh:
+            fh.write('<Packages>\n<Package name="fs24-bredok-kpit" active="Activated"/>\n'
+                     '<Package name="fs24-acme-airport-egll-heathrow" active="Activated"/>\n'
+                     '<Package name="fs24-acme-airport-lipz" active="UserDisabled"/>\n'
+                     '<Package name="fs24-asobo-airport-klax" active="Activated"/>\n</Packages>')
+        off = os.path.join(self.packages, "Official2024", "Steam", "bredok-kpit")
+        os.makedirs(os.path.join(off, "scenery"))
+        with open(os.path.join(off, "scenery", "x.fsarchive"), "wb") as fh:
+            fh.write(b"encrypted")
+        with open(os.path.join(off, "manifest.json"), "w") as fh:
+            json.dump({"title": "KPIT Pittsburgh International Airport", "manufacturer": "Bredok",
+                       "content_type": "SCENERY", "export_type": "Marketplace"}, fh)
+        make_airport_pkg(self.community, "free-kpit", [("KPIT", "Pittsburgh Intl", 0x56)])
+        make_airport_pkg(self.community, "free-egll", [("EGLL", "Heathrow", 0x56)])
+        make_airport_pkg(self.community, "free-lipz", [("LIPZ", "Venice", 0x56)])    # Store copy is off
+        make_airport_pkg(self.community, "free-klax", [("KLAX", "Los Angeles", 0x56)])  # stock: ignored
+        conflicts = self.airports.find_conflicts(core.scan_packages(self.community), store.store_addons(self.community))
+        self.assertEqual([(c.icao, [p.name for p in c.packages], [i.id for i in c.store]) for c in conflicts],
+                         [("EGLL", ["free-egll"], ["acme-airport-egll-heathrow"]),
+                          ("KPIT", ["free-kpit"], ["bredok-kpit"])])
+        self.assertEqual(conflicts[1].name, "Pittsburgh Intl")
+
+
 class HelpTests(unittest.TestCase):
     def test_inline_markdown(self):
         from msfsmodmanager import help as helpdoc

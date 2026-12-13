@@ -29,6 +29,7 @@ class Item:
     category: str      # a key of CATEGORIES
     size: int
     detail: str = ""
+    package: str = ""  # Community package folder, for add-ons (lets the app jump to it)
 
 
 @dataclass
@@ -103,7 +104,7 @@ def scan(packages=None, community=None):
             detail.append(f"{p.liveries} {'livery' if p.liveries == 1 else 'liveries'}")
         if not p.enabled:
             detail.append("switched off")
-        items.append(Item(p.title, _package_kind(p), p.size, " · ".join(detail)))
+        items.append(Item(p.title, _package_kind(p), p.size, " · ".join(detail), p.name))
 
     packages_dir = os.path.dirname(community.rstrip("/"))
     local = aircraft._official_installs(packages_dir)

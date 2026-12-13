@@ -1,0 +1,155 @@
+# Installing add-ons by hand (MSFS 2024 on Linux)
+
+MSFS 24 Mod Manager does all of this for you. This guide is for when you'd rather do it yourself,
+or something doesn't install the way you expect.
+
+Every add-on ends up as one or more **package folders** in MSFS 2024's **Community** folder. A
+package folder is one that has a `manifest.json` (and usually a `layout.json`) directly inside it.
+Most of installing by hand is finding that folder in a download and putting it in the right place.
+
+## 1. Find your Community folder
+
+For the Steam version of MSFS 2024, the sim runs in a Proton "prefix" (its own little Windows).
+The Community folder is inside it:
+
+```
+~/.local/share/Steam/steamapps/compatdata/2537590/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024/Packages/Community
+```
+
+- If MSFS is in another Steam library (a second drive), swap `~/.local/share/Steam` for that
+  library's folder, for example `/run/media/you/Games/SteamLibrary`.
+- With the Flatpak version of Steam, the start is
+  `~/.var/app/com.valvesoftware.Steam/.local/share/Steam`.
+- If you moved the sim's packages during setup, the real location is the `InstalledPackagesPath`
+  line in `UserCfg.opt`, in the `Microsoft Flight Simulator 2024` folder above. It's written as a
+  Windows path: `C:\` is the prefix's `drive_c` folder.
+- Start the sim once before installing anything, so the folder exists.
+
+Windows installers that ask for the Community folder want the Windows form of the same path:
+
+```
+C:\users\steamuser\AppData\Roaming\Microsoft Flight Simulator 2024\Packages\Community
+```
+
+**Close MSFS before adding or removing add-ons.** It only reads the Community folder when it starts.
+
+## 2. Unpack the download
+
+Downloads come as `.zip`, `.rar` or `.7z`. Unpack them somewhere outside the Community folder
+first (your Downloads folder is fine):
+
+- Most file managers (Dolphin, Files) can extract all three: right-click, **Extract**.
+- In a terminal: `7z x download.zip` (works for `.zip`, `.rar` and `.7z`).
+
+Then look inside for the folder (or folders) that contain a `manifest.json`. That's what goes into
+Community. Leave out readme files, screenshots and the outer "download" folder.
+
+## 3. By type
+
+### Liveries for MSFS 2024 (native)
+
+Inside the package: `SimObjects/Airplanes/<aircraft>/liveries/<name>/…` with a `livery.cfg` and a
+`thumbnail` folder.
+
+1. Copy the package folder (the one with `manifest.json`) into Community.
+2. That's it. The livery shows up in the aircraft's livery picker next time the sim starts.
+
+### Liveries in the 2020 format
+
+Inside the package: `SimObjects/Airplanes/<name>/aircraft.cfg` and `texture.<something>` folders,
+and the `aircraft.cfg` has `[FLTSIM.0]` and a `base_container` line pointing at the aircraft.
+
+- These usually still work in MSFS 2024 for aircraft that are themselves in the 2020 format:
+  copy the package folder into Community.
+- **Fly the Maddog X:** its 2024 version only loads liveries in the 2024 format. 2020-format
+  Maddog liveries need converting (folder layout, `livery.cfg`, thumbnails). MSFS 24 Mod Manager
+  does this when you install or with the **Convert** banner; by hand, follow Leonardo's livery
+  documentation for the 2024 version.
+
+### Liveries without a `layout.json`
+
+Some downloads, mostly older or hand-made ones, have a `manifest.json` but no `layout.json`, or a
+`layout.json` that doesn't list every file. MSFS ignores files that aren't listed, so the livery
+looks wrong or doesn't appear.
+
+- Regenerate it with a layout generator (MSFSLayoutGenerator and similar tools: drop
+  `layout.json` on them). Several are Windows programs; they run fine through Proton or Wine.
+- MSFS 24 Mod Manager writes the `layout.json` itself when it installs a livery.
+
+### Aircraft
+
+Inside the package: `SimObjects/Airplanes/<name>/` with `aircraft.cfg`, `model`, `panel`, `sound`
+and more. Often several gigabytes.
+
+1. Copy the package folder into Community. Some aircraft come as two or more packages (for
+   example the aircraft and a separate "core" or "liveries" package): copy all of them.
+2. Paid aircraft often come only as a Windows installer: see **Windows installers** below.
+3. When updating, delete the old package folder first instead of copying over it, unless the
+   developer says otherwise. Leftover files from an old version can break the new one.
+
+### Scenery and airports
+
+Inside the package: a `scenery` folder (and often `ContentInfo`).
+
+1. Copy the package folder into Community.
+2. Two add-ons for the same airport conflict. Keep one, or switch the other off by moving it out
+   of Community.
+
+### Toolbar panels, utilities and mods
+
+Inside the package: usually `html_ui`, sometimes texture or sound replacements.
+
+1. Copy the package folder into Community.
+2. Mods that replace the sim's own files (textures, sounds, effects) can stop working after a sim
+   update. If something looks wrong after an update, try without them first.
+
+### Windows installers (`.exe`, `.msi`)
+
+Navigraph, FSUIPC, many paid aircraft (PMDG, Fenix, iniBuilds) and some scenery come as Windows
+installers. Run them inside the sim's own prefix, so they find MSFS and install where it expects:
+
+```bash
+protontricks-launch --appid 2537590 ~/Downloads/Setup.exe
+```
+
+- `protontricks` is in most distributions' repositories and on Flathub
+  (`com.github.Matoking.protontricks`; there, use
+  `flatpak run --command=protontricks-launch com.github.Matoking.protontricks --appid 2537590 Setup.exe`).
+  The Flatpak may need access to the installer's folder: `flatpak override --user
+  --filesystem=~/Downloads com.github.Matoking.protontricks`.
+- For an `.msi`: `protontricks-launch --appid 2537590 msiexec /i ~/Downloads/Setup.msi`.
+- If the installer asks where MSFS 2024's Community folder is, give it the Windows path from
+  section 1.
+- Close MSFS first.
+- Only run installers you trust: they can change anything in the sim's Windows prefix.
+
+MSFS 24 Mod Manager's **Run Windows Installer…** does the same thing (and picks protontricks or the
+sim's Proton for you).
+
+### Add-ons with a companion program
+
+Some add-ons install a Windows program that runs *alongside* the sim (FSUIPC, Navigraph Simlink,
+SayIntentions, GSX's Couatl). Those programs must run in the same prefix while MSFS is running:
+
+- Many add themselves to `exe.xml` in the `Microsoft Flight Simulator 2024` folder from section 1,
+  and the sim starts them with itself. That usually works under Proton too.
+- Otherwise, start them yourself after the sim is running:
+  `protontricks-launch --appid 2537590 "<path to the program>.exe"`.
+
+## 4. Switching off and removing
+
+- **Switch off:** move the package folder out of Community, for example into a
+  `Community-disabled` folder next to it (MSFS 24 Mod Manager uses that same folder). Move it back
+  to switch it on.
+- **Remove:** delete the package folder. Add-ons installed with a Windows installer may also have
+  an uninstaller: run it the same way as the installer (`protontricks-launch --appid 2537590 …`).
+
+## 5. If it doesn't show up
+
+1. The package folder must be **directly** in Community: `Community/<package>/manifest.json`,
+   not `Community/<download>/<package>/manifest.json`.
+2. Check `layout.json` (see above).
+3. Liveries need the matching aircraft installed, and the right format (2020 or 2024) for it.
+4. The sim reads Community only at start: restart it.
+5. Look in the sim's **Content Manager** for the add-on. If it's listed but doesn't work, the
+   problem is usually inside the add-on; if it isn't listed, it's the folder layout.

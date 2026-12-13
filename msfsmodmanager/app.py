@@ -1,5 +1,7 @@
 """GTK4 / libadwaita desktop app."""
+import html
 import os
+import re
 import sys
 import threading
 import traceback
@@ -13,6 +15,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 from . import __version__, aircraft, core, installers, storage  # noqa: E402
+from . import help as helpdoc  # noqa: E402
 
 try:
     from . import pictures  # needs GdkPixbuf, which the app has anyway
@@ -86,6 +89,10 @@ CSS = b"""
 .storage-hero { font-size: 48px; font-weight: 700; }
 .storage-stat { font-size: 1.4em; font-weight: 600; }
 .size-col { font-feature-settings: "tnum"; }
+.flash { background-color: alpha(@accent_bg_color, 0.35); }
+.help-page { padding: 6px 4px 24px 4px; }
+.help-code { font-family: monospace; padding: 10px 12px; }
+.help-sub { padding-left: 18px; }
 """
 
 
@@ -313,6 +320,10 @@ class Window(Adw.ApplicationWindow):
         add.add_css_class("suggested-action")
         add.connect("clicked", self.on_add)
         hb.pack_start(add)
+        run = Gtk.Button(tooltip_text="Run an add-on's Windows installer (.exe or .msi) inside MSFS's own Proton prefix")
+        run.set_child(Adw.ButtonContent(icon_name="mlm-system-run-symbolic", label="Run Windows Installer…"))
+        run.connect("clicked", lambda *_: self.run_installer())
+        hb.pack_start(run)
         menu = Gio.Menu()
         menu.append("Refresh", "win.refresh")
         menu.append("Preferences", "win.preferences")
@@ -322,6 +333,7 @@ class Window(Adw.ApplicationWindow):
         menu.append_submenu("Picture Size", sizes)
         menu.append("Run Windows Installer…", "win.run-installer")
         menu.append("Open Community Folder", "win.open-community")
+        menu.append("Help", "win.help")
         menu.append("About MSFS 24 Mod Manager", "win.about")
         hb.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu"))
         refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Refresh")
@@ -368,6 +380,7 @@ class Window(Adw.ApplicationWindow):
         for name, cb in (("refresh", lambda *_: self.refresh()),
                          ("open-community", self.on_open_community),
                          ("about", self.on_about),
+                         ("help", lambda *_: HelpDialog(self).present(self)),
                          ("preferences", lambda *_: self.show_preferences()),
                          ("run-installer", lambda *_: self.run_installer())):
             act = Gio.SimpleAction.new(name, None)
@@ -724,18 +737,9 @@ class Window(Adw.ApplicationWindow):
     def _build_aircraft_page(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         bar = Gtk.Box(spacing=12, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
-        inst = Gtk.Button(label="Install Aircraft…", tooltip_text="Install an aircraft from a .zip, .rar or .7z download")
-        inst.connect("clicked", self.on_add)
-        bar.append(inst)
-        run = Gtk.Button(label="Run Windows Installer…",
-                         tooltip_text="Run an add-on's .exe or .msi installer inside MSFS's own Proton prefix")
-        run.connect("clicked", lambda *_: self.run_installer())
-        bar.append(run)
         self.aircraft_status = Gtk.Label(hexpand=True, xalign=1)
         self.aircraft_status.add_css_class("dim-label")
         bar.append(self.aircraft_status)
-        for w in (inst, run):
-            w.set_valign(Gtk.Align.START)
         self.aircraft_status.set_valign(Gtk.Align.START)
         self.aircraft_status.set_margin_top(8)
         side, self.aircraft_search = self._search_side("Search aircraft", self._apply_aircraft_search)
@@ -1077,8 +1081,70 @@ class Window(Adw.ApplicationWindow):
         size = Gtk.Label(label=core.human_size(item.size), width_chars=9, xalign=1)
         size.add_css_class("size-col")
         row.add_suffix(size)
+        if item.package:
+            jump = Gtk.Button(icon_name="mlm-go-jump-symbolic", valign=Gtk.Align.CENTER,
+                              tooltip_text="Show it where it's managed")
+            jump.add_css_class("flat")
+            jump.connect("clicked", lambda *_: self.jump_to_package(item.package))
+            row.add_suffix(jump)
+        else:
+            row.add_suffix(Gtk.Box(width_request=34))   # keeps the sizes lined up
         row.set_tooltip_text(f"{item.name}: {core.human_size(item.size)}, {item.size / total:.1%} of the total")
         return row
+
+    def jump_to_package(self, name):
+        """Open an add-on where it's managed (Aircraft, Maddog X / All Liveries, or Add-ons) and
+        point it out."""
+        p = next((p for p in self.packages if p.name == name), None)
+        if p is None:
+            self.toast("That add-on isn't installed any more")
+            return
+        target = None
+        if p.category == "Aircraft":
+            self.stack.set_visible_child_name("aircraft")
+            self.aircraft_search.set_text("")
+            self._apply_aircraft_search()
+            target = next((r for _, r in getattr(self, "_aircraft_rows", [])
+                           if getattr(r, "package", None) is not None and r.package.name == name), None)
+        elif p.category == "Liveries":
+            mine = [lv for lv in self.liveries if lv.package == name]
+            if mine and all(lv.is_maddog for lv in mine) and core.maddog_installed():
+                self.stack.set_visible_child_name("maddog")
+                self.variant_group.set_active_name("all")
+                self.maddog_search.set_text("")
+                self._apply_maddog_search()
+                child = self.flow.get_first_child()
+                while child is not None and target is None:
+                    lv = getattr(child.get_child(), "livery", None)
+                    if lv is not None and lv.package == name:
+                        target = child
+                    child = child.get_next_sibling()
+            else:
+                self.stack.set_visible_child_name("all")
+                tg = self.aircraft_bar.get_first_child()
+                if tg is not None:
+                    tg.set_active_name("all")
+                self.all_search.set_text("")
+                self._apply_all_search()
+                target = next((r for g in getattr(self, "_groups", []) for r in g.rows
+                               if r.livery.package == name), None)
+        if target is None:   # anything else, or not found above: the Add-ons tab lists every package
+            self.stack.set_visible_child_name("addons")
+            tg = self.addon_bar.get_first_child()
+            if tg is not None:
+                tg.set_active_name("all")
+            self.addon_search.set_text("")
+            self._apply_addon_filter()
+            target = next((r for g in getattr(self, "_addon_groups", []) for r in g.rows
+                           if r.package.name == name), None)
+        if target is not None:
+            GLib.timeout_add(200, self._flash, target)
+
+    def _flash(self, widget):
+        widget.grab_focus()          # the scrolled view follows the focus
+        widget.add_css_class("flash")
+        GLib.timeout_add(1800, lambda: (widget.remove_css_class("flash"), False)[1])
+        return False
 
     def _storage_parts(self, width):
         """[(x, w, key, label, bytes)] for the split bar, 2px gaps between parts."""
@@ -1645,6 +1711,129 @@ class InstallDialogConvert(InstallDialog):
         GLib.idle_add(self._finished)
 
 
+class HelpDialog(Adw.Dialog):
+    """The manual-install guide, a page per section, with this PC's own folder paths first."""
+
+    def __init__(self, win):
+        super().__init__(title="Help", content_width=940, content_height=680)
+        self.win = win
+        try:
+            title, intro, sections = helpdoc.load()
+        except OSError:
+            title, intro, sections = "Help", [("p", "The help text wasn't found.")], []
+        self.pages = []                     # (sidebar label, is sub-entry, widget builder)
+        self.pages.append(("On this PC", False, self._this_pc))
+        self.pages.append(("Overview", False, lambda: self._page(title, intro)))
+        for name, blocks in sections:
+            subs = [i for i, (k, _) in enumerate(blocks) if k == "h"]
+            if not subs:
+                self.pages.append((name, False, lambda n=name, b=blocks: self._page(n, b)))
+                continue
+            head = blocks[:subs[0]]
+            self.pages.append((name, False, lambda n=name, b=head: self._page(n, b)))
+            for a, z in zip(subs, subs[1:] + [len(blocks)]):
+                label = re.sub(r"<[^>]+>", "", blocks[a][1])
+                label = html.unescape(label)
+                self.pages.append((label, True, lambda n=label, b=blocks[a + 1:z]: self._page(n, b)))
+
+        split = Adw.NavigationSplitView(min_sidebar_width=230, max_sidebar_width=280)
+        side = Adw.ToolbarView()
+        side.add_top_bar(Adw.HeaderBar(show_title=False))
+        self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.listbox.add_css_class("navigation-sidebar")
+        for label, sub, _ in self.pages:
+            lab = Gtk.Label(label=label, xalign=0, wrap=True)
+            if sub:
+                lab.add_css_class("help-sub")
+                lab.add_css_class("dim-label")
+            self.listbox.append(lab)
+        self.listbox.connect("row-selected", self._on_row)
+        side.set_content(Gtk.ScrolledWindow(child=self.listbox, vexpand=True))
+        split.set_sidebar(Adw.NavigationPage(title="Help", child=side))
+        self.content = Adw.ToolbarView()
+        self.content_header = Adw.HeaderBar()
+        self.content.add_top_bar(self.content_header)
+        self.content_page = Adw.NavigationPage(title="Installing add-ons by hand", child=self.content)
+        split.set_content(self.content_page)
+        self.set_child(split)
+        self.listbox.select_row(self.listbox.get_row_at_index(0))
+
+    def _on_row(self, _lb, row):
+        if row is None:
+            return
+        label, _sub, build = self.pages[row.get_index()]
+        self.content_page.set_title(label)
+        self.content.set_content(Gtk.ScrolledWindow(child=Adw.Clamp(child=build(), maximum_size=720),
+                                                    vexpand=True))
+
+    def _box(self):
+        return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=18, margin_end=18,
+                       css_classes=["help-page"])
+
+    def _label(self, markup, css=None):
+        lab = Gtk.Label(xalign=0, wrap=True, selectable=True, use_markup=True)
+        lab.set_markup(markup)
+        if css:
+            lab.add_css_class(css)
+        return lab
+
+    def _code(self, text):
+        frame = Gtk.Box(spacing=6, css_classes=["card"])
+        lab = Gtk.Label(label=text, xalign=0, selectable=True, wrap=True, hexpand=True,
+                        wrap_mode=Pango.WrapMode.CHAR, css_classes=["help-code"])
+        frame.append(lab)
+        copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text="Copy", valign=Gtk.Align.START,
+                          margin_top=6, margin_end=6, css_classes=["flat"])
+        copy.connect("clicked", lambda *_: (self.get_clipboard().set(text), self.win.toast("Copied")))
+        frame.append(copy)
+        return frame
+
+    def _page(self, title, blocks):
+        box = self._box()
+        box.append(self._label(GLib.markup_escape_text(title), "title-2"))
+        for kind, val in blocks:
+            if kind == "h":
+                box.append(self._label(val, "title-4"))
+            elif kind == "p":
+                box.append(self._label(val))
+            elif kind == "code":
+                box.append(self._code(val))
+            elif kind == "li":
+                marker, markup, depth = val
+                row = Gtk.Box(spacing=8, margin_start=6 + 18 * depth)
+                m = Gtk.Label(label=marker, xalign=1, yalign=0, width_chars=2)
+                m.add_css_class("dim-label")
+                row.append(m)
+                body = self._label(markup)
+                body.set_hexpand(True)
+                row.append(body)
+                box.append(row)
+        return box
+
+    def _this_pc(self):
+        box = self._box()
+        box.append(self._label("On this PC", "title-2"))
+        box.append(self._label("The folders this app found for Microsoft Flight Simulator 2024 here. "
+                               "The rest of this guide explains them."))
+        community = core.community_path()
+        prefix = core.find_prefix()
+        if community:
+            box.append(self._label("<b>Community folder</b>"))
+            box.append(self._code(community))
+            win_path = core.windows_path(community, prefix) if prefix else ""
+            if win_path:
+                box.append(self._label("<b>The same folder, as Windows installers see it</b>"))
+                box.append(self._code(win_path))
+        else:
+            box.append(self._label("<b>The Community folder wasn't found.</b> Start the sim once from Steam, "
+                                   "or choose the folder in Preferences."))
+        if prefix:
+            box.append(self._label("<b>Run a Windows installer in the sim's prefix</b> "
+                                   "(or use <b>Run Windows Installer…</b> at the top of the window)"))
+            box.append(self._code(f"protontricks-launch --appid {core.STEAM_APPID} ~/Downloads/Setup.exe"))
+        return box
+
+
 class InstallerDialog(InstallDialog):
     """Runs a Windows installer in the MSFS prefix and shows what it prints."""
 
@@ -1926,6 +2115,7 @@ class App(Adw.Application):
     def do_startup(self):
         Adw.Application.do_startup(self)
         self.set_accels_for_action("win.preferences", ["<Control>comma"])
+        self.set_accels_for_action("win.help", ["F1"])
         self.set_accels_for_action("win.refresh", ["F5", "<Control>r"])
         css = Gtk.CssProvider()
         css.load_from_data(CSS, -1)
@@ -1953,6 +2143,12 @@ class App(Adw.Application):
                     sw.get_vadjustment().set_value(float(os.environ["MLM_SCROLL_TO"]))
                 return False
             GLib.timeout_add(1200, scroll)
+        if os.environ.get("MLM_HELP"):  # screenshot testing: open Help at a page
+            dlg = HelpDialog(win)
+            dlg.present(win)
+            dlg.listbox.select_row(dlg.listbox.get_row_at_index(int(os.environ["MLM_HELP"])))
+        if os.environ.get("MLM_JUMP"):  # screenshot testing: jump from Storage to a package
+            GLib.timeout_add(1500, lambda: (win.jump_to_package(os.environ["MLM_JUMP"]), False)[1])
         if os.environ.get("MLM_SEARCH"):  # screenshot testing: type into every tab's search
             for e in (win.maddog_search, win.all_search, win.aircraft_search, win.addon_search, win.storage_search):
                 e.set_text(os.environ["MLM_SEARCH"])

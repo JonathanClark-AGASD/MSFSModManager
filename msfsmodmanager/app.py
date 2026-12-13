@@ -26,19 +26,14 @@ except Exception:  # pragma: no cover
 
 APP_ID = "io.github.JonathanClark_AGASD.MSFSModManager"
 PROJECT_URL = "https://github.com/JonathanClark-AGASD/MSFSModManager"
-THUMB_W, THUMB_H = 320, 180
 ROW_THUMB_W, ROW_THUMB_H = 112, 63
-# View → Picture Size: (card w, h), (list-row w, h)
-PICTURE_SIZES = {
-    "small": ((240, 135), (80, 45)),
-    "medium": ((320, 180), (112, 63)),
-    "large": ((448, 252), (176, 99)),
-}
+# View → Picture Size: list-row picture (w, h)
+PICTURE_SIZES = {"small": (80, 45), "medium": (112, 63), "large": (176, 99)}
 
 
 def set_picture_size(name):
-    global THUMB_W, THUMB_H, ROW_THUMB_W, ROW_THUMB_H
-    (THUMB_W, THUMB_H), (ROW_THUMB_W, ROW_THUMB_H) = PICTURE_SIZES.get(name, PICTURE_SIZES["medium"])
+    global ROW_THUMB_W, ROW_THUMB_H
+    ROW_THUMB_W, ROW_THUMB_H = PICTURE_SIZES.get(name, PICTURE_SIZES["medium"])
 
 
 # Storage chart colours, one per kind in storage.CATEGORIES order (fixed, so a kind keeps its
@@ -73,9 +68,6 @@ def _rounded(cr, x, y, w, h, r):
     cr.close_path()
 
 CSS = b"""
-.livery-card { padding: 0; }
-.livery-card picture { border-radius: 12px 12px 0 0; }
-.livery-card .card-text { padding: 10px 12px 12px 12px; }
 .tag { font-size: 0.8em; font-weight: bold; padding: 1px 8px; border-radius: 99px;
         background: alpha(@accent_bg_color, 0.18); color: @accent_color; }
 .tag.builtin { background: alpha(@window_fg_color, 0.10); color: alpha(@window_fg_color, 0.75); }
@@ -89,7 +81,6 @@ CSS = b"""
 .choice { padding: 6px; border-radius: 10px; }
 .choice picture { border-radius: 6px; }
 .preview-frame { border-radius: 10px; }
-.card-buttons button { margin-left: 6px; }
 .storage-hero { font-size: 48px; font-weight: 700; }
 .storage-stat { font-size: 1.4em; font-weight: 600; }
 .size-col { font-feature-settings: "tnum"; }
@@ -358,7 +349,6 @@ class Window(Adw.ApplicationWindow):
         self.banner.connect("button-clicked", self.on_banner)
         view.add_top_bar(self.banner)
 
-        self.stack.add_titled_with_icon(self._build_maddog_page(), "maddog", "Maddog X", "mlm-starred-symbolic")
         self.stack.add_titled_with_icon(self._build_all_page(), "all", "All Liveries", "mlm-list-symbolic")
         self.stack.add_titled_with_icon(self._build_aircraft_page(), "aircraft", "Aircraft", "mlm-airplane-symbolic")
         self.stack.add_titled_with_icon(self._build_addons_page(), "addons", "Add-ons", "mlm-addon-symbolic")
@@ -403,48 +393,6 @@ class Window(Adw.ApplicationWindow):
 
     # ---------------- pages
 
-    def _build_maddog_page(self):
-        self.maddog_stack = Gtk.Stack()
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        bar = Gtk.Box(spacing=12, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18)
-        self.variant_group = Adw.ToggleGroup()
-        for key, label in (("all", "All"), ("MD82", "MD-82"), ("MD83", "MD-83"), ("MD88", "MD-88")):
-            self.variant_group.add(Adw.Toggle(name=key, label=label))
-        self.variant_group.set_active_name("all")
-        self.variant_group.connect("notify::active-name", self.on_variant)
-        bar.append(self.variant_group)
-        self.maddog_count = Gtk.Label(hexpand=True, xalign=1)
-        self.maddog_count.add_css_class("dim-label")
-        bar.append(self.maddog_count)
-        settings = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Maddog X settings (sound, lights, crew)")
-        settings.add_css_class("flat")
-        settings.connect("clicked", lambda *_: self.show_maddog_settings())
-        bar.append(settings)
-        self.variant_group.set_valign(Gtk.Align.START)
-        settings.set_valign(Gtk.Align.START)
-        self.maddog_count.set_valign(Gtk.Align.START)
-        self.maddog_count.set_margin_top(8)
-        side, self.maddog_search = self._search_side("Search Maddog liveries", self._apply_maddog_search)
-        bar.append(side)
-        box.append(bar)
-
-        self.flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                                max_children_per_line=6, min_children_per_line=1,
-                                column_spacing=18, row_spacing=18, valign=Gtk.Align.START,
-                                margin_top=6, margin_bottom=24, margin_start=18, margin_end=18)
-        self.flow.set_filter_func(self._flow_filter)
-        box.append(Gtk.ScrolledWindow(child=self.flow, vexpand=True))
-        self.maddog_stack.add_named(box, "list")
-
-        missing = Adw.StatusPage(icon_name="mlm-airplane-symbolic", title="Fly the Maddog X not found",
-                                 description="Install the aircraft with Leonardo's installer first. "
-                                             "Its package (lsh-maddogx-aircraft) wasn't found in your Community folder.")
-        self.maddog_stack.add_named(missing, "missing")
-        empty = Adw.StatusPage(icon_name="folder-download-symbolic", title="No Maddog liveries yet",
-                               description="Drop a livery download here, or use Install…")
-        self.maddog_stack.add_named(empty, "empty")
-        return self.maddog_stack
-
     def _build_all_page(self):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         # one tab per aircraft; scrolls sideways if there are many
@@ -462,6 +410,14 @@ class Window(Adw.ApplicationWindow):
         side.set_margin_end(18)
         top.append(side)
         page.append(top)
+        # MD-82 / MD-83 / MD-88, shown while the Maddog X filter is on
+        self.variant_group = Adw.ToggleGroup(halign=Gtk.Align.START, margin_start=18, margin_bottom=6,
+                                             visible=False, tooltip_text="Fly the Maddog X variant")
+        for key, label in (("all", "Every variant"), ("MD82", "MD-82"), ("MD83", "MD-83"), ("MD88", "MD-88")):
+            self.variant_group.add(Adw.Toggle(name=key, label=label))
+        self.variant_group.set_active_name("all")
+        self.variant_group.connect("notify::active-name", self.on_variant)
+        page.append(self.variant_group)
         self.all_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
         clamp = Adw.Clamp(child=self.all_box, maximum_size=960)
@@ -489,10 +445,12 @@ class Window(Adw.ApplicationWindow):
 
     def _apply_all_search(self):
         q = self._query(self.all_search)
+        maddog = self.aircraft_filter == core.MADDOG_AIRCRAFT
+        self.variant_group.set_visible(maddog)
         for grp in getattr(self, "_groups", []):
             hits = 0
             for row in grp.rows:
-                hit = self._livery_hit(row.livery, q)
+                hit = self._livery_hit(row.livery, q) and (not maddog or self._variant_match(row.livery))
                 row.set_visible(hit)
                 hits += hit
             grp.set_visible(hits > 0 and self.aircraft_filter in ("all", grp.aircraft))
@@ -506,7 +464,6 @@ class Window(Adw.ApplicationWindow):
         self.packages = core.scan_packages()
         self._livery_sizes = {}
         self._study_conversions()
-        self._fill_maddog()
         self._fill_all()
         self._fill_aircraft()
         self._fill_addons()
@@ -564,7 +521,7 @@ class Window(Adw.ApplicationWindow):
         lab.add_css_class("dim-label")
         lab.add_css_class("caption")
         box.append(lab)
-        tg = Adw.ToggleGroup(tooltip_text="Picture size for livery cards and list rows")
+        tg = Adw.ToggleGroup(tooltip_text="Picture size in the lists")
         for key, label in (("small", "Small"), ("medium", "Medium"), ("large", "Large")):
             tg.add(Adw.Toggle(name=key, label=label))
         tg.set_active_name(self.lookup_action("picture-size").get_state().get_string())
@@ -589,7 +546,6 @@ class Window(Adw.ApplicationWindow):
         act.set_state(value)
         set_picture_size(value.get_string())
         core.save_settings(picture_size=value.get_string())
-        self._fill_maddog()
         self._fill_all()
         self._fill_aircraft()
         self._fill_addons()
@@ -628,97 +584,8 @@ class Window(Adw.ApplicationWindow):
         else:
             self.banner.set_revealed(False)
 
-    def _fill_maddog(self):
-        if not core.maddog_installed():
-            self.maddog_stack.set_visible_child_name("missing")
-            return
-        while (child := self.flow.get_first_child()) is not None:
-            self.flow.remove(child)
-        items = sorted((lv for lv in self.liveries if lv.is_maddog),
-                       key=lambda lv: (not lv.builtin, lv.legacy is False and 0, lv.name.lower()))
-        for lv in items:
-            self.flow.append(self._card(lv))
-        self.flow.invalidate_filter()
-        self._update_count()
-        self.maddog_stack.set_visible_child_name("list" if items else "empty")
-
-    def _apply_maddog_search(self):
-        self.flow.invalidate_filter()
-        self._update_count()
-
-    def _update_count(self):
-        q = self._query(self.maddog_search)
-        shown = [lv for lv in self.liveries if lv.is_maddog and self._variant_match(lv) and self._livery_hit(lv, q)]
-        self.maddog_count.set_label(self._livery_total(shown))
-
     def _variant_match(self, lv):
         return self.variant == "all" or lv.variant in ("", self.variant)
-
-    def _flow_filter(self, child):
-        lv = getattr(child.get_child(), "livery", None)
-        return lv is None or (self._variant_match(lv) and self._livery_hit(lv, self._query(self.maddog_search)))
-
-    def _card(self, lv):
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=THUMB_W, halign=Gtk.Align.CENTER)
-        card.add_css_class("card")
-        card.add_css_class("livery-card")
-        card.livery = lv
-        over = Gtk.Overlay()
-        pic = placeholder_picture(THUMB_W, THUMB_H)
-        THUMBS.get(lv.thumbnail, THUMB_W, THUMB_H, pic)
-        # a Picture's natural width is its image's; clamp it so cards sit in a grid
-        over.set_child(Adw.Clamp(child=pic, maximum_size=THUMB_W, tightening_threshold=THUMB_W))
-        if not lv.builtin:
-            box = Gtk.Box(halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=8, margin_end=8)
-            box.add_css_class("card-buttons")
-            if pictures:
-                pbtn = Gtk.Button(icon_name="mlm-insert-image-symbolic", tooltip_text="Change picture")
-                pbtn.add_css_class("circular")
-                pbtn.add_css_class("osd")
-                pbtn.connect("clicked", lambda *_: self.change_picture(lv))
-                box.append(pbtn)
-            for icon, tip, cb, show in (
-                    ("mlm-edit-undo-symbolic", "Revert to Original (the 2020 version)",
-                     lambda *_: self.confirm_revert(lv), lv.package in getattr(self, "converted", {})),
-                    ("mlm-go-jump-symbolic", "Convert to the MSFS 2024 format (Beta)",
-                     lambda *_: self.confirm_convert([lv]), lv.path in getattr(self, "convertible", {}))):
-                if show:
-                    b = Gtk.Button(icon_name=icon, tooltip_text=tip)
-                    b.add_css_class("circular")
-                    b.add_css_class("osd")
-                    b.connect("clicked", cb)
-                    box.append(b)
-            rn = Gtk.Button(icon_name="mlm-document-edit-symbolic", tooltip_text="Rename")
-            rn.add_css_class("circular")
-            rn.add_css_class("osd")
-            rn.connect("clicked", lambda *_: self.rename(names.for_livery(lv)))
-            box.append(rn)
-            btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery")
-            btn.add_css_class("circular")
-            btn.add_css_class("osd")
-            btn.connect("clicked", lambda *_: self.confirm_remove(lv))
-            box.append(btn)
-            over.add_overlay(box)
-        card.append(over)
-        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        text.add_css_class("card-text")
-        title = Gtk.Label(label=lv.name, xalign=0, ellipsize=Pango.EllipsizeMode.END, tooltip_text=lv.name)
-        title.add_css_class("heading")
-        text.append(title)
-        row = Gtk.Box(spacing=6)
-        sub = Gtk.Label(label=self._livery_text(lv), xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
-        sub.add_css_class("dim-label")
-        row.append(sub)
-        if lv.legacy:
-            row.append(pill("2020 format", "legacy"))
-        if lv.package in getattr(self, "converted", {}):
-            row.append(pill("Converted", "converted"))
-        if lv.builtin:
-            row.append(pill("Included", "builtin"))
-        row.append(pill(core.VARIANT_LABEL.get(lv.variant, "") if lv.variant else "All"))
-        text.append(row)
-        card.append(text)
-        return card
 
     def _fill_all(self):
         while (child := self.all_box.get_first_child()) is not None:
@@ -834,6 +701,12 @@ class Window(Adw.ApplicationWindow):
                 jump.add_css_class("flat")
                 jump.connect("clicked", lambda *_, a=a: self.show_liveries_for(a))
                 extra.append(jump)
+            if a.package.name == core.MADDOG_PKG:
+                gear = Gtk.Button(icon_name="emblem-system-symbolic", valign=Gtk.Align.CENTER,
+                                  tooltip_text="Maddog X settings (sound, lights, crew)")
+                gear.add_css_class("flat")
+                gear.connect("clicked", lambda *_: self.show_maddog_settings())
+                extra.append(gear)
             row = self._addon_row(a.package, extra=extra, show_liveries=False)
             row.search_text = " ".join((a.package.title, a.package.creator, a.package.name)).lower()
             grp.add(row)
@@ -877,7 +750,8 @@ class Window(Adw.ApplicationWindow):
 
     def show_liveries_for(self, a):
         folders = {f.upper() for f in a.folders}
-        name = next((lv.aircraft for lv in self.liveries if lv.aircraft.upper() in folders), None)
+        name = next(((core.MADDOG_AIRCRAFT if lv.is_maddog else lv.aircraft) for lv in self.liveries
+                     if lv.aircraft.upper() in folders), None)
         self.stack.set_visible_child_name("all")
         tg = self.aircraft_bar.get_first_child()
         if name and tg is not None:
@@ -1211,27 +1085,15 @@ class Window(Adw.ApplicationWindow):
             target = next((r for _, r in getattr(self, "_aircraft_rows", [])
                            if getattr(r, "package", None) is not None and r.package.name == name), None)
         elif p.category == "Liveries":
-            mine = [lv for lv in self.liveries if lv.package == name]
-            if mine and all(lv.is_maddog for lv in mine) and core.maddog_installed():
-                self.stack.set_visible_child_name("maddog")
-                self.variant_group.set_active_name("all")
-                self.maddog_search.set_text("")
-                self._apply_maddog_search()
-                child = self.flow.get_first_child()
-                while child is not None and target is None:
-                    lv = getattr(child.get_child(), "livery", None)
-                    if lv is not None and lv.package == name:
-                        target = child
-                    child = child.get_next_sibling()
-            else:
-                self.stack.set_visible_child_name("all")
-                tg = self.aircraft_bar.get_first_child()
-                if tg is not None:
-                    tg.set_active_name("all")
-                self.all_search.set_text("")
-                self._apply_all_search()
-                target = next((r for g in getattr(self, "_groups", []) for r in g.rows
-                               if r.livery.package == name), None)
+            self.stack.set_visible_child_name("all")
+            tg = self.aircraft_bar.get_first_child()
+            if tg is not None:
+                tg.set_active_name("all")
+            self.variant_group.set_active_name("all")
+            self.all_search.set_text("")
+            self._apply_all_search()
+            target = next((r for g in getattr(self, "_groups", []) for r in g.rows
+                           if r.livery.package == name), None)
         if target is None:   # anything else, or not found above: the Add-ons tab lists every package
             self.stack.set_visible_child_name("addons")
             tg = self.addon_bar.get_first_child()
@@ -1815,8 +1677,7 @@ class Window(Adw.ApplicationWindow):
 
     def on_variant(self, *_):
         self.variant = self.variant_group.get_active_name() or "all"
-        self.flow.invalidate_filter()
-        self._update_count()
+        self._apply_all_search()
 
     def on_add(self, *_):
         dlg = Gtk.FileDialog(title="Install liveries and add-ons", modal=True)
@@ -2493,8 +2354,15 @@ class App(Adw.Application):
             threading.Thread(target=core.finish_leftover_removals, daemon=True).start()
         win = self.props.active_window or Window(self)
         win.present()
-        if self.page:
+        if self.page == "maddog":         # the old Maddog X tab: its liveries
+            win.stack.set_visible_child_name("all")
+            tg = win.aircraft_bar.get_first_child()
+            if tg is not None:
+                tg.set_active_name(core.MADDOG_AIRCRAFT)
+        elif self.page:
             win.stack.set_visible_child_name(self.page)
+        if os.environ.get("MLM_VARIANT"):  # screenshot testing: a Maddog variant filter
+            win.variant_group.set_active_name(os.environ["MLM_VARIANT"])
         if os.environ.get("MLM_PREFS"):  # screenshot testing
             win.show_preferences()
         if os.environ.get("MLM_MADDOG_SETTINGS"):  # screenshot testing
@@ -2521,7 +2389,7 @@ class App(Adw.Application):
         if os.environ.get("MLM_JUMP"):  # screenshot testing: jump from Storage to a package
             GLib.timeout_add(1500, lambda: (win.jump_to_package(os.environ["MLM_JUMP"]), False)[1])
         if os.environ.get("MLM_SEARCH"):  # screenshot testing: type into every tab's search
-            for e in (win.maddog_search, win.all_search, win.aircraft_search, win.addon_search, win.storage_search):
+            for e in (win.all_search, win.aircraft_search, win.addon_search, win.storage_search):
                 e.set_text(os.environ["MLM_SEARCH"])
         if os.environ.get("MLM_AIRCRAFT_PICTURE"):  # screenshot testing
             win.change_aircraft_picture(next(p for p in win.packages if p.name == os.environ["MLM_AIRCRAFT_PICTURE"]))

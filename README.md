@@ -10,16 +10,16 @@ liveries and add-ons when the sim runs through Steam and Proton.
 Drop a downloaded `.zip`, `.rar` or `.7z` on the window. The app finds the package inside,
 checks it, fixes its file list if the author's is wrong and puts it in your Community folder.
 
-- **Maddog X** tab: a card grid of Fly the Maddog X liveries, filtered by MD-82, MD-83 or MD-88.
-  This replaces the aircraft's own livery manager, which doesn't run under Proton.
-- **All Liveries** tab: every livery in Community, with a tab for each aircraft.
+- **All Liveries** tab: every livery in Community, with a filter for each aircraft. Choosing
+  **Maddog X** adds MD-82 / MD-83 / MD-88 filters; this replaces the Fly the Maddog X's own livery
+  manager, which doesn't run under Proton.
 - **Aircraft** tab: your add-on aircraft with their livery counts, plus the stock aircraft MSFS has
   downloaded to your PC (MSFS streams its built-in aircraft, so only those appear).
 - **Storage** tab: how much space Flight Simulator takes on this PC in total, split by kind (add-on
   aircraft, liveries, other add-ons, stock aircraft, other sim content, streamed and rolling cache,
   the game itself), then every item biggest first. Also shows free space on the drive.
-- **Picture size:** Small, Medium or Large pictures for livery cards and list rows. Switch it under
-  the search field at the top right of the Maddog X, All Liveries, Aircraft and Add-ons tabs, or from
+- **Picture size:** Small, Medium or Large pictures in the lists. Switch it under
+  the search field at the top right of the All Liveries, Aircraft and Add-ons tabs, or from
   the menu.
 - **Search** on every tab: by livery name, registration, airline, package, aircraft or maker.
 - Each livery shows how much space it takes, with a total per aircraft.
@@ -135,7 +135,7 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
   update from its developer may put their picture back.
 - On the **Add-ons** tab, the picture button on a single-livery package changes the livery's picture
   and the package's; on other add-ons it changes the picture shown in the list and Content Manager.
-- **Maddog X settings:** the gear button on the Maddog X tab adjusts cockpit sound volumes,
+- **Maddog X settings:** the gear button on the Maddog X row of the Aircraft tab adjusts cockpit sound volumes,
   cockpit lighting, crew callouts and a few other options in the aircraft's settings file. A
   copy of the original file is kept, and a Maddog X update may reset these.
 - **After changes:** restart MSFS so it picks them up. The app warns you when the sim is running.

@@ -399,11 +399,16 @@ class Window(Adw.ApplicationWindow):
         self.maddog_count = Gtk.Label(hexpand=True, xalign=1)
         self.maddog_count.add_css_class("dim-label")
         bar.append(self.maddog_count)
-        bar.append(self._picture_size_switch())
         settings = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Maddog X settings (sound, lights, crew)")
         settings.add_css_class("flat")
         settings.connect("clicked", lambda *_: self.show_maddog_settings())
         bar.append(settings)
+        self.variant_group.set_valign(Gtk.Align.START)
+        settings.set_valign(Gtk.Align.START)
+        self.maddog_count.set_valign(Gtk.Align.START)
+        self.maddog_count.set_margin_top(8)
+        side, self.maddog_search = self._search_side("Search Maddog liveries", self._apply_maddog_search)
+        bar.append(side)
         box.append(bar)
 
         self.flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
@@ -432,13 +437,13 @@ class Window(Adw.ApplicationWindow):
         bar_scroll = Gtk.ScrolledWindow(child=self.aircraft_bar, vscrollbar_policy=Gtk.PolicyType.NEVER,
                                         hscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=True,
                                         hexpand=True)
+        bar_scroll.set_valign(Gtk.Align.START)
         top = Gtk.Box(spacing=12)
         top.append(bar_scroll)
-        switch = self._picture_size_switch()
-        switch.set_margin_end(18)
-        switch.set_margin_top(6)
-        switch.set_valign(Gtk.Align.CENTER)
-        top.append(switch)
+        side, self.all_search = self._search_side("Search liveries", self._apply_all_search)
+        side.set_margin_top(12)
+        side.set_margin_end(18)
+        top.append(side)
         page.append(top)
         self.all_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
@@ -463,8 +468,17 @@ class Window(Adw.ApplicationWindow):
 
     def on_aircraft_filter(self, tg, *_):
         self.aircraft_filter = tg.get_active_name() or "all"
-        for grp in self._groups:
-            grp.set_visible(self.aircraft_filter in ("all", grp.aircraft))
+        self._apply_all_search()
+
+    def _apply_all_search(self):
+        q = self._query(self.all_search)
+        for grp in getattr(self, "_groups", []):
+            hits = 0
+            for row in grp.rows:
+                hit = self._livery_hit(row.livery, q)
+                row.set_visible(hit)
+                hits += hit
+            grp.set_visible(hits > 0 and self.aircraft_filter in ("all", grp.aircraft))
 
     # ---------------- data
 
@@ -502,6 +516,28 @@ class Window(Adw.ApplicationWindow):
     def _livery_text(self, lv):
         n = self.livery_size(lv)
         return describe(lv) + (f" · {core.human_size(n)}" if n else "")
+
+    def _search_side(self, placeholder, on_change, switch=True):
+        """A search field with the picture-size switch under it, for the right of a tab's bar."""
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, halign=Gtk.Align.END,
+                      valign=Gtk.Align.START)
+        entry = Gtk.SearchEntry(placeholder_text=placeholder, width_chars=24)
+        entry.connect("search-changed", lambda *_: on_change())
+        col.append(entry)
+        if switch:
+            sw = self._picture_size_switch()
+            sw.set_halign(Gtk.Align.END)
+            col.append(sw)
+        return col, entry
+
+    @staticmethod
+    def _query(entry):
+        return entry.get_text().strip().lower()
+
+    @staticmethod
+    def _livery_hit(lv, q):
+        return not q or any(q in (x or "").lower() for x in (
+            lv.name, lv.registration, lv.airline, lv.package, core.pretty_aircraft(lv.aircraft)))
 
     def _picture_size_switch(self):
         """Small / Medium / Large pictures, the same setting as Menu → Picture Size."""
@@ -569,8 +605,13 @@ class Window(Adw.ApplicationWindow):
         self._update_count()
         self.maddog_stack.set_visible_child_name("list" if items else "empty")
 
+    def _apply_maddog_search(self):
+        self.flow.invalidate_filter()
+        self._update_count()
+
     def _update_count(self):
-        shown = [lv for lv in self.liveries if lv.is_maddog and self._variant_match(lv)]
+        q = self._query(self.maddog_search)
+        shown = [lv for lv in self.liveries if lv.is_maddog and self._variant_match(lv) and self._livery_hit(lv, q)]
         self.maddog_count.set_label(self._livery_total(shown))
 
     def _variant_match(self, lv):
@@ -578,7 +619,7 @@ class Window(Adw.ApplicationWindow):
 
     def _flow_filter(self, child):
         lv = getattr(child.get_child(), "livery", None)
-        return lv is None or self._variant_match(lv)
+        return lv is None or (self._variant_match(lv) and self._livery_hit(lv, self._query(self.maddog_search)))
 
     def _card(self, lv):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=THUMB_W, halign=Gtk.Align.CENTER)
@@ -637,12 +678,17 @@ class Window(Adw.ApplicationWindow):
         for ac, items in groups.items():
             grp = Adw.PreferencesGroup(title=GLib.markup_escape_text(core.pretty_aircraft(ac)),
                                        description=self._livery_total(items))
+            grp.rows = []
             for lv in sorted(items, key=lambda x: (not x.builtin, x.name.lower())):
-                grp.add(self._row(lv))
+                row = self._row(lv)
+                row.livery = lv
+                grp.rows.append(row)
+                grp.add(row)
             grp.aircraft = ac
             grp.set_visible(self.aircraft_filter in ("all", ac))
             self._groups.append(grp)
             self.all_box.append(grp)
+        self._apply_all_search()
 
     def _row(self, lv):
         row = Adw.ActionRow(title=GLib.markup_escape_text(lv.name),
@@ -688,7 +734,12 @@ class Window(Adw.ApplicationWindow):
         self.aircraft_status = Gtk.Label(hexpand=True, xalign=1)
         self.aircraft_status.add_css_class("dim-label")
         bar.append(self.aircraft_status)
-        bar.append(self._picture_size_switch())
+        for w in (inst, run):
+            w.set_valign(Gtk.Align.START)
+        self.aircraft_status.set_valign(Gtk.Align.START)
+        self.aircraft_status.set_margin_top(8)
+        side, self.aircraft_search = self._search_side("Search aircraft", self._apply_aircraft_search)
+        bar.append(side)
         page.append(bar)
         self.aircraft_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                     margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
@@ -703,6 +754,7 @@ class Window(Adw.ApplicationWindow):
         local = sum(s.installed for s in stock)
         self.aircraft_status.set_label(f"{len(mine)} add-on · {len(stock)} stock"
                                        + (f" ({local} installed)" if local else ""))
+        self._aircraft_rows = []
         grp = Adw.PreferencesGroup(title="Your Add-on Aircraft",
                                    description="Aircraft installed in your Community folder.")
         if not mine:
@@ -716,7 +768,10 @@ class Window(Adw.ApplicationWindow):
                                   tooltip_text="Show this aircraft's liveries")
                 jump.add_css_class("flat")
                 jump.connect("clicked", lambda *_, a=a: self.show_liveries_for(a))
-            grp.add(self._addon_row(a.package, extra=jump, show_liveries=False))
+            row = self._addon_row(a.package, extra=jump, show_liveries=False)
+            row.search_text = " ".join((a.package.title, a.package.creator, a.package.name)).lower()
+            grp.add(row)
+            self._aircraft_rows.append((grp, row))
         self.aircraft_box.append(grp)
         sgrp = Adw.PreferencesGroup(
             title=f"Stock Aircraft on This PC ({len(stock)})",
@@ -736,10 +791,23 @@ class Window(Adw.ApplicationWindow):
                 row.add_suffix(pill("Installed"))
             else:
                 row.add_suffix(pill("Streamed", "builtin"))
+            row.search_text = " ".join((s.name, s.maker, s.package_id)).lower()
             sgrp.add(row)
+            self._aircraft_rows.append((sgrp, row))
         if not stock:
             sgrp.add(Adw.ActionRow(title="None found yet", subtitle="Fly a stock aircraft once and it appears here"))
         self.aircraft_box.append(sgrp)
+        self._apply_aircraft_search()
+
+    def _apply_aircraft_search(self):
+        q = self._query(self.aircraft_search)
+        groups = {}
+        for grp, row in getattr(self, "_aircraft_rows", []):
+            hit = not q or q in row.search_text
+            row.set_visible(hit)
+            groups[grp] = groups.get(grp, False) or hit
+        for grp, any_hit in groups.items():
+            grp.set_visible(any_hit or not q)
 
     def show_liveries_for(self, a):
         folders = {f.upper() for f in a.folders}
@@ -836,14 +904,17 @@ class Window(Adw.ApplicationWindow):
                                           homogeneous=True)
         box.append(self.storage_legend)
         # every item, biggest first
-        self.storage_filter_bar = Gtk.Box(margin_top=12)
+        self.storage_filter_bar = Gtk.Box()
         fscroll = Gtk.ScrolledWindow(child=self.storage_filter_bar, vscrollbar_policy=Gtk.PolicyType.NEVER,
-                                     propagate_natural_height=True)
-        box.append(fscroll)
+                                     propagate_natural_height=True, hexpand=True)
+        frow = Gtk.Box(spacing=12, margin_top=12)
+        frow.append(fscroll)
+        side, self.storage_search = self._search_side("Search items", self._apply_storage_search, switch=False)
+        frow.append(side)
+        box.append(frow)
         self.storage_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.storage_list.add_css_class("boxed-list")
-        self.storage_list.set_filter_func(
-            lambda row: self.storage_filter == "all" or row.item.category == self.storage_filter)
+        self.storage_list.set_filter_func(self._storage_row_visible)
         box.append(self.storage_list)
         note = Gtk.Label(xalign=0, wrap=True, label=(
             "Add-on sizes come from each package's file list. The rolling cache and other sim content are "
@@ -929,6 +1000,17 @@ class Window(Adw.ApplicationWindow):
             self.storage_list.append(self._storage_row(item, total))
         self._storage_scale()
 
+    def _storage_row_visible(self, row):
+        item = row.item
+        q = self._query(self.storage_search)
+        return (self.storage_filter == "all" or item.category == self.storage_filter) and (
+            not q or any(q in x.lower() for x in (item.name, item.detail, storage.CATEGORY_NAMES[item.category])))
+
+    def _apply_storage_search(self):
+        self.storage_list.invalidate_filter()
+        if self.storage_report:
+            self._storage_scale()
+
     def _on_storage_filter(self, tg, *_):
         self.storage_filter = tg.get_active_name() or "all"
         self.storage_list.invalidate_filter()
@@ -937,7 +1019,7 @@ class Window(Adw.ApplicationWindow):
     def _storage_scale(self):
         """Bars are scaled to the biggest item shown."""
         rep = self.storage_report
-        shown = [i.size for i in rep.items if self.storage_filter in ("all", i.category)]
+        shown = [i.size for i in rep.items if self._storage_row_visible(type("R", (), {"item": i}))]
         self._storage_max = max(shown or [1]) or 1
         row = self.storage_list.get_first_child()
         while row is not None:
@@ -1032,17 +1114,17 @@ class Window(Adw.ApplicationWindow):
         act = Gio.SimpleAction.new("save-profile", None)
         act.connect("activate", lambda *_: self.save_profile())
         self.add_action(act)
-        self.addon_search = Gtk.SearchEntry(placeholder_text="Search add-ons", hexpand=True, halign=Gtk.Align.END,
-                                            width_chars=24)
-        self.addon_search.connect("search-changed", lambda *_: self._apply_addon_filter())
-        bar.append(self.addon_search)
+        self.addon_bar.set_valign(Gtk.Align.START)
+        self.profile_btn.set_valign(Gtk.Align.START)
+        side, self.addon_search = self._search_side("Search add-ons", self._apply_addon_filter)
+        side.set_hexpand(True)
+        bar.append(side)
         page.append(bar)
         under = Gtk.Box(spacing=12, margin_start=18, margin_end=18, margin_bottom=2)
         self.addon_status = Gtk.Label(xalign=0, hexpand=True)
         self.addon_status.add_css_class("dim-label")
         self.addon_status.add_css_class("caption")
         under.append(self.addon_status)
-        under.append(self._picture_size_switch())   # sits under the search field
         page.append(under)
         self.addon_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                  margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
@@ -1828,6 +1910,9 @@ class App(Adw.Application):
                     sw.get_vadjustment().set_value(float(os.environ["MLM_SCROLL_TO"]))
                 return False
             GLib.timeout_add(1200, scroll)
+        if os.environ.get("MLM_SEARCH"):  # screenshot testing: type into every tab's search
+            for e in (win.maddog_search, win.all_search, win.aircraft_search, win.addon_search, win.storage_search):
+                e.set_text(os.environ["MLM_SEARCH"])
         if os.environ.get("MLM_PICTURE"):  # screenshot testing
             lv = next(lv for lv in win.liveries if lv.registration == os.environ["MLM_PICTURE"])
             win.change_picture(lv)

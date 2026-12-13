@@ -463,12 +463,35 @@ class Window(Adw.ApplicationWindow):
         self.outer.set_visible_child_name("app" if found else "setup")
         self.liveries = core.scan()
         self.packages = core.scan_packages()
+        self._livery_sizes = {}
         self._fill_maddog()
         self._fill_all()
         self._fill_aircraft()
         self._fill_addons()
         self._update_banner()
         self._scan_storage()
+
+    def livery_size(self, lv):
+        """Space a livery takes: its whole package when the package holds only it, else its own
+        folder. Liveries that come with an aircraft count as part of the aircraft (None)."""
+        if lv.builtin:
+            return None
+        key = lv.path
+        if key not in self._livery_sizes:
+            pkg = next((p for p in self.packages if p.name == lv.package), None)
+            if pkg is not None and pkg.liveries == 1 and pkg.size:
+                self._livery_sizes[key] = pkg.size
+            else:
+                self._livery_sizes[key] = core.tree_size(lv.path)
+        return self._livery_sizes[key]
+
+    def _livery_total(self, items):
+        total = sum(self.livery_size(lv) or 0 for lv in items)
+        return plural(len(items)) + (f" · {core.human_size(total)}" if total else "")
+
+    def _livery_text(self, lv):
+        n = self.livery_size(lv)
+        return describe(lv) + (f" · {core.human_size(n)}" if n else "")
 
     def on_picture_size(self, act, value):
         act.set_state(value)
@@ -510,7 +533,7 @@ class Window(Adw.ApplicationWindow):
 
     def _update_count(self):
         shown = [lv for lv in self.liveries if lv.is_maddog and self._variant_match(lv)]
-        self.maddog_count.set_label(plural(len(shown)))
+        self.maddog_count.set_label(self._livery_total(shown))
 
     def _variant_match(self, lv):
         return self.variant == "all" or lv.variant in ("", self.variant)
@@ -551,7 +574,7 @@ class Window(Adw.ApplicationWindow):
         title.add_css_class("heading")
         text.append(title)
         row = Gtk.Box(spacing=6)
-        sub = Gtk.Label(label=describe(lv), xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+        sub = Gtk.Label(label=self._livery_text(lv), xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
         sub.add_css_class("dim-label")
         row.append(sub)
         if lv.legacy:
@@ -575,7 +598,7 @@ class Window(Adw.ApplicationWindow):
             return
         for ac, items in groups.items():
             grp = Adw.PreferencesGroup(title=GLib.markup_escape_text(core.pretty_aircraft(ac)),
-                                       description=plural(len(items)))
+                                       description=self._livery_total(items))
             for lv in sorted(items, key=lambda x: (not x.builtin, x.name.lower())):
                 grp.add(self._row(lv))
             grp.aircraft = ac
@@ -585,7 +608,7 @@ class Window(Adw.ApplicationWindow):
 
     def _row(self, lv):
         row = Adw.ActionRow(title=GLib.markup_escape_text(lv.name),
-                            subtitle=GLib.markup_escape_text(f"{describe(lv)}  —  {lv.package}"),
+                            subtitle=GLib.markup_escape_text(f"{self._livery_text(lv)}  —  {lv.package}"),
                             subtitle_lines=1, title_lines=1)
         pic = placeholder_picture(ROW_THUMB_W, ROW_THUMB_H, "row-thumb")
         pic.set_valign(Gtk.Align.CENTER)

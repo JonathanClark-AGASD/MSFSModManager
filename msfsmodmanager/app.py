@@ -762,13 +762,19 @@ class Window(Adw.ApplicationWindow):
                                   subtitle="Use Install Aircraft… for a download, or Run Windows Installer… "
                                            "for aircraft that come as an installer"))
         for a in mine:
-            jump = None
+            extra = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
             if a.liveries:
-                jump = Gtk.Button(label=plural(a.liveries), valign=Gtk.Align.CENTER,
-                                  tooltip_text="Show this aircraft's liveries")
+                jump = Gtk.Button(label=plural(a.liveries), tooltip_text="Show this aircraft's liveries")
                 jump.add_css_class("flat")
                 jump.connect("clicked", lambda *_, a=a: self.show_liveries_for(a))
-            row = self._addon_row(a.package, extra=jump, show_liveries=False)
+                extra.append(jump)
+            if pictures:
+                pbtn = Gtk.Button(icon_name="mlm-insert-image-symbolic",
+                                  tooltip_text="Change the aircraft's picture (here and in MSFS)")
+                pbtn.add_css_class("flat")
+                pbtn.connect("clicked", lambda *_, p=a.package: self.change_aircraft_picture(p))
+                extra.append(pbtn)
+            row = self._addon_row(a.package, extra=extra, show_liveries=False)
             row.search_text = " ".join((a.package.title, a.package.creator, a.package.name)).lower()
             grp.add(row)
             self._aircraft_rows.append((grp, row))
@@ -873,6 +879,15 @@ class Window(Adw.ApplicationWindow):
         if pictures is None:
             return
         PictureDialog(self, lv).present(self)
+
+    def change_aircraft_picture(self, pkg):
+        if pictures is None:
+            return
+        subject = pictures.AircraftPicture(pkg, self.liveries)
+        if not subject.targets:
+            self.toast("This aircraft has no picture files the app can change")
+            return
+        PictureDialog(self, subject).present(self)
 
     # ---------------- storage page
 
@@ -1713,11 +1728,18 @@ class PictureDialog(Adw.Dialog):
     def __init__(self, win, lv):
         super().__init__(title=f"Picture for {lv.name}", content_width=820, content_height=720)
         self.win, self.lv, self.selected = win, lv, None
+        # preview in the shape of the biggest picture MSFS shows for it
+        sized = [sz for _, sz, _ in pictures.thumbnail_targets(lv) if sz[0] and sz[1]]
+        if sized:
+            w, h = max(sized, key=lambda sz: sz[0] * sz[1])
+            self.PREVIEW_H = round(self.PREVIEW_W * h / w)
         view = Adw.ToolbarView()
         view.add_top_bar(Adw.HeaderBar())
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=6, margin_bottom=12,
                       margin_start=18, margin_end=18)
-        cap = Gtk.Label(label="How it looks in the MSFS livery picker", xalign=0)
+        is_aircraft = pictures is not None and isinstance(lv, pictures.AircraftPicture)
+        cap = Gtk.Label(label="How it looks in MSFS's aircraft selection" if is_aircraft
+                        else "How it looks in the MSFS livery picker", xalign=0)
         cap.add_css_class("heading")
         box.append(cap)
         self.preview = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True,
@@ -1786,7 +1808,7 @@ class PictureDialog(Adw.Dialog):
     def _on_pick(self, _flow, child):
         self.selected = child.path
         self.apply_btn.set_sensitive(label_is_change(child.path, self.lv))
-        note = pictures.crop_note(child.path)
+        note = pictures.crop_note(child.path, self.PREVIEW_W, self.PREVIEW_H)
         self.note.set_label(note or "Fits the picker with little or no cropping.")
 
         def work(path=child.path):
@@ -1830,6 +1852,8 @@ class PictureDialog(Adw.Dialog):
 
     def _after(self, msg):
         THUMBS.forget(self.lv.thumbnail)
+        for path, _, _ in pictures.thumbnail_targets(self.lv):
+            THUMBS.forget(path)
         self.win.refresh()
         self.win.toast(msg)
         self.close()
@@ -1913,6 +1937,8 @@ class App(Adw.Application):
         if os.environ.get("MLM_SEARCH"):  # screenshot testing: type into every tab's search
             for e in (win.maddog_search, win.all_search, win.aircraft_search, win.addon_search, win.storage_search):
                 e.set_text(os.environ["MLM_SEARCH"])
+        if os.environ.get("MLM_AIRCRAFT_PICTURE"):  # screenshot testing
+            win.change_aircraft_picture(next(p for p in win.packages if p.name == os.environ["MLM_AIRCRAFT_PICTURE"]))
         if os.environ.get("MLM_PICTURE"):  # screenshot testing
             lv = next(lv for lv in win.liveries if lv.registration == os.environ["MLM_PICTURE"])
             win.change_picture(lv)

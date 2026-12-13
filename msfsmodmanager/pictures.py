@@ -28,6 +28,8 @@ def pictures_home():
 
 
 def _key(livery):
+    if getattr(livery, "key", None):
+        return livery.key
     rel = os.path.relpath(livery.path, os.path.join(core.community_path(), livery.package)) \
         if livery.path.startswith(core.community_path()) else os.path.basename(livery.path)
     return os.path.join(core.slug(livery.package) or "pkg", core.slug(rel) or "livery")
@@ -63,6 +65,8 @@ def thumbnail_targets(livery):
     """[(path, (w, h), format)] the picture is written to. Native: the thumbnail folder's files
     (standard sizes; extra thumbnail_*.png keep their own size). 2020-style: thumbnail.* in the
     texture folder, keeping its size and format."""
+    if getattr(livery, "targets", None) is not None:
+        return livery.targets
     out = []
     tdir = core._ci(livery.path, "thumbnail")
     if tdir or not livery.legacy:
@@ -118,6 +122,8 @@ def choices(livery):
     if tdir:
         for f in sorted(os.listdir(tdir)):
             add(os.path.join(tdir, f), "From the livery")
+    for path, label in getattr(livery, "extra_choices", ()):
+        add(path, label)
     return out
 
 
@@ -191,6 +197,90 @@ def _backup(livery, targets):
         fh.write("\n".join(manifest))
 
 
+# ---------------------------------------------------------------- an aircraft's own picture
+
+class AircraftPicture:
+    """An add-on aircraft's picture, handled like a livery's: the package thumbnail (the app's
+    lists and MSFS's Content Manager) and its default livery's thumbnails (the aircraft selection
+    screen in MSFS)."""
+    builtin = False
+    legacy = False
+
+    def __init__(self, package, liveries=()):
+        self.package = package.name
+        self.path = package.path
+        self.pkg_root = package.path       # also right when the add-on is switched off
+        self.name = package.title
+        self.thumbnail = package.thumbnail
+        self.key = os.path.join(core.slug(package.name) or "pkg", "_aircraft")
+        self.targets, self.extra_choices = _aircraft_targets(package, liveries)
+
+
+def _jpeg_or_png(path):
+    return "png" if path.lower().endswith(".png") else "jpeg"
+
+
+def _keep_size(path, fallback):
+    w, h = _size(path)
+    return (path, (w or fallback[0], h or fallback[1]), _jpeg_or_png(path))
+
+
+def _fltsim0_texture(cfg_text):
+    """The texture folder suffix of [FLTSIM.0] in an aircraft.cfg ('' = plain texture folder)."""
+    sect = None
+    for line in cfg_text.splitlines():
+        line = line.split(";", 1)[0].strip()
+        if line.startswith("["):
+            sect = line.strip("[]").strip().upper()
+        elif sect == "FLTSIM.0" and "=" in line:
+            k, v = line.split("=", 1)
+            if k.strip().lower() == "texture":
+                return v.strip().strip('"').strip()
+    return None
+
+
+def _aircraft_targets(package, liveries):
+    pkg = package.path
+    targets, extras, seen = [], [], set()
+
+    def add(t):
+        if os.path.normcase(t[0]) not in seen:
+            seen.add(os.path.normcase(t[0]))
+            targets.append(t)
+
+    ci = core._ci(pkg, "ContentInfo", package.name)
+    thumb = ci and next((os.path.join(ci, f) for f in os.listdir(ci) if f.lower() == "thumbnail.jpg"), None)
+    if thumb:
+        add(_keep_size(thumb, (412, 170)))
+    own = [lv for lv in liveries if lv.package == package.name and lv.builtin]
+    for lv in own:                       # 2024-style aircraft: the livery that comes with it
+        for t in thumbnail_targets(lv):
+            add(t)
+    airplanes = core._ci(pkg, "SimObjects", "Airplanes")
+    if not own and airplanes:            # 2020-style: each aircraft's [FLTSIM.0] texture folder
+        for ac in sorted(os.listdir(airplanes)):
+            cfg = core._ci(airplanes, ac, "aircraft.cfg")
+            tex = _fltsim0_texture(core.read_text(cfg)) if cfg else None
+            if tex is None:
+                continue
+            tdir = core._ci(airplanes, ac, f"texture.{tex}" if tex else "texture")
+            if not tdir:
+                continue
+            for f in sorted(os.listdir(tdir)):
+                low = f.lower()
+                if low.startswith("thumbnail") and low.endswith(IMAGE_EXT):
+                    add(_keep_size(os.path.join(tdir, f), (412, 170)))
+    if airplanes:                        # every livery's picture in the package is a good choice
+        for d, _, files in os.walk(airplanes):
+            for f in files:
+                low = f.lower()
+                if low.startswith("thumbnail") and not low.startswith("thumbnail_small") and low.endswith(IMAGE_EXT):
+                    extras.append((os.path.join(d, f), "From the aircraft"))
+                    if len(extras) >= 40:
+                        break
+    return targets, extras
+
+
 def apply(livery, src, community=None):
     """Make `src` the livery's picture in the app and in MSFS."""
     community = community or core.community_path()
@@ -199,7 +289,7 @@ def apply(livery, src, community=None):
     targets = thumbnail_targets(livery)
     if not targets:
         raise core.InstallError("this livery has no picture files to change")
-    pkg = os.path.join(community, livery.package)
+    pkg = getattr(livery, "pkg_root", None) or os.path.join(community, livery.package)
     _backup(livery, targets)
     for path, (w, h), fmt in targets:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -216,7 +306,7 @@ def restore(livery, community=None):
     orig = _dir(livery, "original")
     if not os.path.isdir(orig):
         return
-    pkg = os.path.join(community, livery.package)
+    pkg = getattr(livery, "pkg_root", None) or os.path.join(community, livery.package)
     existed = set(core.read_text(os.path.join(orig, ".existed")).split())
     touched = []
     for path, _, _ in thumbnail_targets(livery):

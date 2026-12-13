@@ -409,6 +409,28 @@ class PictureTests(unittest.TestCase):
         self.assertEqual(core.layout_problems(pkg), [])
         self.assertFalse(self.pictures.has_custom(lv))
 
+    def test_aircraft_picture_2020_style(self):
+        cfg = '[FLTSIM.0]\ntitle="A"\ntexture=""\n\n[FLTSIM.1]\ntitle="B"\ntexture="red"\n'
+        pkg = make_pkg(self.community, "my-aircraft", extra_files={"SimObjects/Airplanes/MyJet/aircraft.cfg": cfg})
+        ci = self.png(os.path.join(pkg, "ContentInfo", "my-aircraft", "Thumbnail.jpg"), 412, 170)
+        main = self.png(os.path.join(pkg, "SimObjects", "Airplanes", "MyJet", "texture", "thumbnail.jpg"), 1618, 582)
+        red = self.png(os.path.join(pkg, "SimObjects", "Airplanes", "MyJet", "texture.red", "thumbnail.jpg"), 1618, 582)
+        core.write_layout(pkg)
+        package = next(p for p in core.scan_packages(self.community) if p.name == "my-aircraft")
+        subject = self.pictures.AircraftPicture(package, core.scan(self.community))
+        self.assertEqual([t[0] for t in subject.targets], [ci, main])   # not the second livery
+        self.assertIn((red, "From the aircraft"), self.pictures.choices(subject))
+        before = rb(main), rb(red)
+        own = self.pictures.add_own_image(subject, self.png(os.path.join(self.d, "mine.png"), 1000, 400, (0, 0, 250)))
+        self.pictures.apply(subject, own)
+        self.assertNotEqual(rb(main), before[0])
+        self.assertEqual(rb(red), before[1])
+        self.assertEqual(self.GdkPixbuf.Pixbuf.get_file_info(ci)[1:], (412, 170))
+        self.assertEqual(core.layout_problems(pkg), [])
+        self.pictures.restore(subject)
+        self.assertEqual(rb(main), before[0])
+        self.assertEqual(core.layout_problems(pkg), [])
+
     def test_download_images_kept_as_choices(self):
         pkg, lv = self.livery()
         root = os.path.join(self.d, "download")

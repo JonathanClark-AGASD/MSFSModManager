@@ -221,7 +221,8 @@ def launch_command(prog, community=None, how=None):
     if not exe:
         raise core.InstallError(f"{prog.path} wasn't found in the sim's Windows setup")
     prefix = os.path.dirname(drive_c(community))
-    cmd = installers.command(exe, prefix, how)
+    # --watch-bus would end the program when the app closes; a side program should outlive it
+    cmd = [a for a in installers.command(exe, prefix, how) if a != "--watch-bus"]
     if prog.args:
         cmd += shlex.split(prog.args, posix=False)
     return cmd, os.path.dirname(exe)

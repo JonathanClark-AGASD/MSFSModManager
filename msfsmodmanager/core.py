@@ -493,27 +493,45 @@ def write_layout(pkg):
     return total
 
 
-def layout_problems(pkg):
-    """Paths in layout.json that are missing or the wrong size, plus files it doesn't list."""
+def layout_compare(pkg):
+    """Compare a package's layout.json with its files the way the sim does on Windows, ignoring
+    upper/lower case. Returns (missing, unlisted, wrong size) sorted path lists, or None if
+    layout.json is missing or unreadable. Paths are as listed (missing, wrong size) or as on disk
+    (unlisted)."""
     lay = read_json(os.path.join(pkg, "layout.json"))
-    if not isinstance(lay, dict) or "content" not in lay:
-        return ["layout.json missing or unreadable"]
-    listed = {}
-    for e in lay["content"]:
-        listed[e.get("path", "").replace("\\", "/")] = e.get("size")
-    problems = []
-    for rel, size in listed.items():
-        full = os.path.join(pkg, rel)
-        if not os.path.isfile(full):
-            problems.append(f"missing: {rel}")
-        elif os.path.getsize(full) != size:
-            problems.append(f"size differs: {rel}")
+    if not isinstance(lay, dict) or not isinstance(lay.get("content"), list):
+        return None
+    on_disk = {}
     for d, _, files in os.walk(pkg):
         for f in files:
-            rel = os.path.relpath(os.path.join(d, f), pkg).replace(os.sep, "/")
-            if rel not in ("layout.json", "manifest.json") and rel not in listed:
-                problems.append(f"not listed: {rel}")
-    return problems
+            full = os.path.join(d, f)
+            on_disk[os.path.relpath(full, pkg).replace(os.sep, "/").lower()] = full
+    listed = set()
+    missing, wrong = [], []
+    for e in lay["content"]:
+        if not isinstance(e, dict):
+            continue
+        rel = str(e.get("path", "")).replace("\\", "/")
+        listed.add(rel.lower())
+        full = on_disk.get(rel.lower())
+        if full is None:
+            missing.append(rel)
+        elif os.path.getsize(full) != e.get("size"):
+            wrong.append(rel)
+    unlisted = [os.path.relpath(full, pkg).replace(os.sep, "/") for low, full in on_disk.items()
+                if low not in listed and low not in ("layout.json", "manifest.json")]
+    return sorted(missing), sorted(unlisted), sorted(wrong)
+
+
+def layout_problems(pkg):
+    """Paths in layout.json that are missing or the wrong size, plus files it doesn't list
+    (letter case ignored, as on Windows)."""
+    found = layout_compare(pkg)
+    if found is None:
+        return ["layout.json missing or unreadable"]
+    missing, unlisted, wrong = found
+    return ([f"missing: {r}" for r in missing] + [f"size differs: {r}" for r in wrong]
+            + [f"not listed: {r}" for r in unlisted])
 
 
 def write_manifest(pkg, title, creator, manufacturer="McDonnell Douglas"):

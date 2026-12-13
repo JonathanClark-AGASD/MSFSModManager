@@ -83,6 +83,33 @@ class CoreTests(unittest.TestCase):
         vdf = '"libraryfolders"\n{\n "0"\n {\n  "path"  "/games/lib"\n  "apps"\n  {\n   "2537590"  "1"\n  }\n }\n}'
         self.assertEqual(core._vdf_paths(vdf), [{"path": "/games/lib", "apps": {"2537590"}}])
 
+    def test_layout_case_differences_are_not_problems(self):
+        with tempfile.TemporaryDirectory() as d:
+            community = os.path.join(d, "Packages", "Community")
+            os.makedirs(community)
+            layout = json.dumps({"content": [
+                {"path": "contentinfo/case-mod/thumbnail.jpg", "size": 3, "date": 1},
+                {"path": "SimObjects\\Airplanes\\A\\MODEL\\a.bin", "size": 4, "date": 1}]})
+            z = os.path.join(d, "pkg.zip")
+            with zipfile.ZipFile(z, "w") as zf:
+                zf.writestr("case-mod/manifest.json", json.dumps({"title": "Case", "content_type": "MISC"}))
+                zf.writestr("case-mod/layout.json", layout)
+                zf.writestr("case-mod/ContentInfo/case-mod/Thumbnail.JPG", "jpg")
+                zf.writestr("case-mod/SimObjects/Airplanes/A/model/a.bin", "data")
+            pkg = core.install(z, community=community, log=lambda m: None)[0]
+            self.assertEqual(core.layout_problems(pkg), [])
+            with open(os.path.join(pkg, "layout.json")) as fh:
+                self.assertEqual(fh.read(), layout)          # the author's file, not rebuilt
+            # real differences are still reported
+            with open(os.path.join(pkg, "SimObjects/Airplanes/A/model/a.bin"), "w") as fh:
+                fh.write("longer")
+            os.remove(os.path.join(pkg, "ContentInfo/case-mod/Thumbnail.JPG"))
+            with open(os.path.join(pkg, "extra.bin"), "w") as fh:
+                fh.write("x")
+            self.assertEqual(core.layout_problems(pkg), [
+                "missing: contentinfo/case-mod/thumbnail.jpg",
+                "size differs: SimObjects/Airplanes/A/MODEL/a.bin", "not listed: extra.bin"])
+
     def test_install_native_package_fixes_layout_and_refuses_programs(self):
         with tempfile.TemporaryDirectory() as d:
             community = os.path.join(d, "Community")

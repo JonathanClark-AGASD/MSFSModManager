@@ -155,34 +155,12 @@ def layout_issues(pkg):
     """(missing, unlisted, wrong size) file lists for a package's layout.json, compared the way the
     sim does on Windows: ignoring upper/lower case. Files the sim never reads (readmes, docs, loose
     files at the package root) may be left out. None if layout.json is missing or unreadable."""
-    lay = core.read_json(os.path.join(pkg, "layout.json"))
-    if not isinstance(lay, dict) or not isinstance(lay.get("content"), list):
+    found = core.layout_compare(pkg)
+    if found is None:
         return None
-    on_disk = {}
-    for d, _, files in os.walk(pkg):
-        for f in files:
-            full = os.path.join(d, f)
-            on_disk[os.path.relpath(full, pkg).replace(os.sep, "/").lower()] = full
-    listed = set()
-    missing, wrong = [], []
-    for e in lay["content"]:
-        if not isinstance(e, dict):
-            continue
-        rel = str(e.get("path", "")).replace("\\", "/")
-        listed.add(rel.lower())
-        full = on_disk.get(rel.lower())
-        if full is None:
-            missing.append(rel)
-        elif isinstance(e.get("size"), int) and os.path.getsize(full) != e["size"]:
-            wrong.append(rel)
-    unlisted = []
-    for low, full in on_disk.items():
-        if low in listed or low in ("layout.json", "manifest.json") or "/" not in low:
-            continue
-        if os.path.splitext(low)[1] in DOC_EXT:
-            continue
-        unlisted.append(os.path.relpath(full, pkg).replace(os.sep, "/"))
-    return sorted(missing), sorted(unlisted), sorted(wrong)
+    missing, unlisted, wrong = found
+    unlisted = [r for r in unlisted if "/" in r and os.path.splitext(r)[1].lower() not in DOC_EXT]
+    return missing, unlisted, wrong
 
 
 def rebuild_layout(pkg):

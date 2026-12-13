@@ -1422,6 +1422,11 @@ class Window(Adw.ApplicationWindow):
             row.add_prefix(icon)
             if not prog.found:
                 row.add_suffix(pill("Not found", "legacy"))
+            go = Gtk.Button(valign=Gtk.Align.CENTER, sensitive=prog.found,
+                            tooltip_text=f"Start {prog.name} now, in the sim's Windows setup",
+                            child=Adw.ButtonContent(icon_name="mlm-system-run-symbolic", label="Launch"))
+            go.connect("clicked", lambda b, prog=prog: self._launch_program(b, prog))
+            row.add_suffix(go)
             sw = Gtk.Switch(active=prog.enabled, valign=Gtk.Align.CENTER,
                             tooltip_text="Starts with MSFS" if prog.enabled else "Doesn't start with MSFS")
             sw.connect("state-set", lambda _s, state, i=i: self._program_change(
@@ -1460,6 +1465,16 @@ class Window(Adw.ApplicationWindow):
             self.toast(f"Couldn't change the list: {e}")
         GLib.idle_add(self._fill_addons)
         return False
+
+    def _launch_program(self, button, prog):
+        try:
+            companions.launch(prog)
+        except (core.InstallError, OSError) as e:
+            self.toast(f"Couldn't start {prog.name}: {e}")
+            return
+        self.toast(f"Starting {prog.name}… (it can take a few seconds to appear)")
+        button.set_sensitive(False)                 # one click, one copy
+        GLib.timeout_add_seconds(8, lambda: (button.set_sensitive(True), False)[1])
 
     def _confirm_remove_program(self, i, prog):
         dlg = Adw.AlertDialog(heading=f"Take {prog.name} off the list?",

@@ -8,7 +8,9 @@ Before its first change it keeps a copy of the sim's exe.xml in the app's data f
 """
 import os
 import re
+import shlex
 import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
@@ -210,3 +212,23 @@ def suggestions(community=None, limit=40):
     return out[:limit]
 
 
+
+
+def launch_command(prog, community=None, how=None):
+    """The command that starts a side program in the sim's Proton prefix (as MSFS would)."""
+    from . import installers
+    exe = to_linux(prog.path, community)
+    if not exe:
+        raise core.InstallError(f"{prog.path} wasn't found in the sim's Windows setup")
+    prefix = os.path.dirname(drive_c(community))
+    cmd = installers.command(exe, prefix, how)
+    if prog.args:
+        cmd += shlex.split(prog.args, posix=False)
+    return cmd, os.path.dirname(exe)
+
+
+def launch(prog, community=None):
+    """Start a side program now, without waiting for it. MSFS can be running or not."""
+    cmd, cwd = launch_command(prog, community)
+    return subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)

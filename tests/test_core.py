@@ -603,6 +603,18 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(rb(os.path.join(core.DATA_HOME, "backups", "exe.xml.original")), self.EXE_XML.encode())
         self.assertEqual(self.c.suggestions(), [])
 
+    def test_launch_command_uses_the_sims_proton(self):
+        self.c.add("CabinSim", self.cabinsim)
+        prog = next(p for p in self.c.read() if p.name == "CabinSim")
+        prog.args = "--minimized"
+        cmd, cwd = self.c.launch_command(prog, how=("proton", "/steam/proton"))
+        self.assertEqual(cwd, os.path.dirname(self.cabinsim))
+        self.assertEqual(cmd[-4:], ["/steam/proton", "run", self.cabinsim, "--minimized"])
+        self.assertIn(f"STEAM_COMPAT_DATA_PATH={os.path.join(self.d, 'pfx')[:-4]}", cmd[1])
+        prog.path = "C:\\nowhere\\gone.exe"
+        with self.assertRaises(core.InstallError):
+            self.c.launch_command(prog, how=("proton", "/steam/proton"))
+
     def test_no_exe_xml_yet(self):
         os.remove(os.path.join(self.roaming, "exe.xml"))
         self.assertEqual(self.c.read(), [])

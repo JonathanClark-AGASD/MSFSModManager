@@ -24,7 +24,21 @@ checks it, fixes its file list if the author's is wrong and puts it in your Comm
 - **Search** on every tab: by livery name, registration, airline, package, aircraft or maker.
 - Each livery shows how much space it takes, with a total per aircraft.
 - **Add-ons** tab: every Community package by category (Aircraft, Liveries, Scenery,
-  Utilities & Mods), with search, an on/off switch and a remove button.
+  Utilities & Mods), with search, an on/off switch and a remove button. An **MSFS Store** section
+  lists what you have from the in-sim Marketplace (maker, made for 2020 or 2024, on or off, and
+  whether it's downloaded or streamed). The sim manages those, so the list is read-only.
+- **Install…** and **Run Windows Installer…** sit in the header bar, so they're there on every tab.
+- **Storage → jump:** the arrow on an add-on in the Storage list opens it where it's managed,
+  highlighted.
+- **Help** (menu, or F1): how to install each kind of add-on by hand, with this PC's own Community
+  path to copy.
+- **2020 → 2024 livery converter (Beta):** a livery made for MSFS 2020 won't load in an aircraft
+  that's in the MSFS 2024 format. When one is installed for such an aircraft (Fly the Maddog X,
+  Tu-154M and others), the app offers **Convert**. It works out the aircraft's texture names,
+  folders and formats from the aircraft itself, and first checks that the livery fits: if too few
+  of its textures match (a remodelled aircraft), it isn't offered. The original 2020 version is
+  kept, so a converted livery (tagged **Converted**) can be put back with **Revert to Original**.
+  It's in beta: check the result in the sim.
 
 It's written from scratch around the public MSFS package formats. It doesn't include or
 change any aircraft developer's files or software.
@@ -119,7 +133,7 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
 ## Windows installers
 
 Some add-ons only come as Windows installers (Navigraph, FSUIPC, PMDG, Orbx and others).
-**Run Windows Installer…** (Aircraft tab, or the menu) runs one inside MSFS 2024's own Proton
+**Run Windows Installer…** (in the header bar) runs one inside MSFS 2024's own Proton
 prefix, the same Windows setup the sim runs in, so it installs where the sim expects. It uses
 `protontricks` when it's installed, otherwise the Proton build Steam uses for MSFS. Pick a `.exe`,
 a `.msi`, or a `.zip` that contains one; the app asks before running it.

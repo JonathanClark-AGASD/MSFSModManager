@@ -796,70 +796,16 @@ def _to_png(src, dst):
 
 
 def install_maddog_legacy(found, community, replace, log):
+    """A 2020-format Maddog livery from a download: converted (the general converter)."""
+    from . import convert
     if not maddog_installed(community):
         raise InstallError("the Fly the Maddog X is not installed in this Community folder")
-    cfg = found.extra["cfg"]
-    raw = read_text(cfg)
-    base = cfg_value(raw, "base_container").replace("/", "\\").split("\\")[-1].upper()
-    tag = MADDOG_VARIANTS[base]
-    reg = cfg_value(raw, "atc_id") or os.path.basename(os.path.dirname(cfg))
-    tdir = os.path.join(os.path.dirname(cfg), "texture." + cfg_value(raw, "texture"))
-    if not os.path.isdir(tdir):
-        cands = [p for p in glob.glob(os.path.join(os.path.dirname(cfg), "texture.*")) if os.path.isdir(p)]
-        if not cands:
-            raise InstallError("no texture folder found in this livery")
-        tdir = cands[0]
-    variation = cfg_value(raw, "ui_variation") or reg
-    airline = cfg_value(raw, "icao_airline") or cfg_value(raw, "atc_parking_codes").split(",")[0]
-    author = cfg_value(raw, "ui_createdby") or "community"
-    creator = slug(author if author.upper() != "LSH" else "community")
-    pkg_name = f"{creator}-maddogx-livery-{slug(reg)}"
-    staged = os.path.join(community, f".mlm-staging-{pkg_name}")
-    shutil.rmtree(staged, ignore_errors=True)
-    liv = os.path.join(staged, "SimObjects", "Airplanes", MADDOG_AIRCRAFT, "liveries", creator, reg)
-    for sub in ("texture.exterior", "texture.interior", "thumbnail"):
-        os.makedirs(os.path.join(liv, sub), exist_ok=True)
-    common_tex, leox, ext, inte, leox_int = _maddog_refs(community)
-    donors = ktx.collect_donor_dfds(common_tex)
-    log(f"Converting {variation} ({reg}, {VARIANT_LABEL[tag]}) to the MSFS 2024 format")
-    try:
-        for f in sorted(os.listdir(tdir)):
-            if not f.upper().endswith(".DDS"):
-                continue
-            stem = f.upper()[:-4] + ".KTX2"
-            targets = []
-            if stem in ext:
-                targets.append("texture.exterior")
-            if (stem in inte and stem not in ext) or stem in leox_int:
-                targets.append("texture.interior")
-            if not targets:
-                log(f"  skipped {f} (not used by the 2024 Maddog)")
-                continue
-            ref = _find_ref(stem, common_tex, leox)
-            for t in targets:
-                vk, w, h, mips = ktx.dds_to_ktx2(os.path.join(tdir, f), ref, os.path.join(liv, t, stem), donors)
-            log(f"  {stem.replace('.PNG.KTX2', '')}  {w}×{h}")
-        thumbs = {f.lower(): os.path.join(tdir, f) for f in os.listdir(tdir) if f.lower().startswith("thumbnail")}
-        src = thumbs.get("thumbnail.png") or thumbs.get("thumbnail.jpg") or thumbs.get("thumbnail_small.jpg")
-        if src:
-            for name in ("thumbnail.png", "thumbnail_side.png", "thumbnail_button.png"):
-                _to_png(thumbs.get(name) or src, os.path.join(liv, "thumbnail", name))
-        for sub in ("texture.exterior", "texture.interior", "thumbnail"):
-            p = os.path.join(liv, sub)
-            if not os.listdir(p):
-                os.rmdir(p)
-        with open(os.path.join(liv, "livery.cfg"), "w") as fh:
-            fh.write(f'[VERSION]\nmajor =1\nminor =0\n\n[GENERAL]\nname="{variation}"\n\n'
-                     f'[Selection]\nrequired_tags="{tag}"\n\n[FLTSIM.0]\natc_id="{reg}"\n'
-                     f'icao_airline="{airline}"\natc_parking_types="{cfg_value(raw, "atc_parking_types") or "GATE"}"\n'
-                     f'atc_parking_codes="{cfg_value(raw, "atc_parking_codes")}"\n')
-        _aircraft_image(found, staged, reg)
-        write_manifest(staged, f"Fly the Maddog X - {variation}", author)
-        write_layout(staged)
-    except Exception:
-        shutil.rmtree(staged, ignore_errors=True)
-        raise
-    return _place(staged, community, pkg_name, replace, log)
+    target = next((t for t in convert.targets(community) if t.folder.upper() == MADDOG_AIRCRAFT.upper()), None)
+    if target is None:
+        raise InstallError("the Fly the Maddog X's own livery wasn't found, so there's nothing to convert for")
+    return convert.convert(found.extra["cfg"], target, community, replace, log,
+                           original=found.path if os.path.isfile(os.path.join(found.path, "manifest.json")) else None,
+                           move_original=False, root=found)
 
 
 def _aircraft_image(found, staged, reg):
@@ -968,14 +914,9 @@ def install(source, community=None, replace=False, log=print, progress=None):
 
 
 def convert_installed(livery, community=None, log=print):
-    """Convert an already-installed legacy Maddog livery package, then retire the old one."""
-    community = community or community_path()
-    pkg = os.path.join(community, livery.package)
-    f = Found("maddog-legacy", pkg, livery.name, "MaddogX20thNV", {"cfg": os.path.join(livery.path, "aircraft.cfg")})
-    new = install_maddog_legacy(f, community, True, log)
-    trash(pkg)
-    log(f"Old 2020-style package {livery.package} moved to the trash")
-    return new
+    """Convert an installed 2020-format livery; the original is kept so it can be reverted."""
+    from . import convert
+    return convert.convert_installed(livery, community, log)
 
 
 # ---------------------------------------------------------------- remove

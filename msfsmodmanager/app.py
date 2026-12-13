@@ -16,7 +16,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 
 from . import __version__, aircraft, core, installers, storage  # noqa: E402
 from . import help as helpdoc  # noqa: E402
-from . import store  # noqa: E402
+from . import convert, store  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 try:
@@ -80,6 +80,8 @@ CSS = b"""
         background: alpha(@accent_bg_color, 0.18); color: @accent_color; }
 .tag.builtin { background: alpha(@window_fg_color, 0.10); color: alpha(@window_fg_color, 0.75); }
 .tag.legacy { background: alpha(@warning_bg_color, 0.25); color: @warning_color; }
+.tag.converted { background: alpha(@success_bg_color, 0.25); color: @success_color; }
+.tag.beta { background: alpha(@accent_bg_color, 0.25); color: @accent_color; }
 .row-thumb { border-radius: 6px; }
 .drop-hint { border: 2px dashed alpha(@accent_color, 0.6); border-radius: 18px;
              background: alpha(@accent_bg_color, 0.08); }
@@ -503,6 +505,7 @@ class Window(Adw.ApplicationWindow):
         self.liveries = core.scan()
         self.packages = core.scan_packages()
         self._livery_sizes = {}
+        self._study_conversions()
         self._fill_maddog()
         self._fill_all()
         self._fill_aircraft()
@@ -591,13 +594,32 @@ class Window(Adw.ApplicationWindow):
         self._fill_aircraft()
         self._fill_addons()
 
+    def _study_conversions(self):
+        """Which 2020-format liveries can be converted for an installed 2024-format aircraft, and
+        which liveries came from a conversion (and can be reverted)."""
+        try:
+            self.convert_targets = convert.targets()
+            self.converted = convert.records()
+        except OSError:
+            self.convert_targets, self.converted = [], {}
+        self.convertible = {}
+        for lv in self.liveries:
+            if lv.legacy and not lv.builtin:
+                c = convert.check(os.path.join(lv.path, "aircraft.cfg"), self.convert_targets)
+                if c.ok:
+                    self.convertible[lv.path] = c
+                    if not c.target.profile:     # list it with the aircraft it's for
+                        lv.aircraft = c.target.folder
+
     def _update_banner(self):
-        legacy = [lv for lv in self.liveries if lv.is_maddog and lv.legacy]
+        legacy = [lv for lv in self.liveries if lv.path in getattr(self, "convertible", {})]
         self._legacy = legacy
         if legacy:
-            self.banner.set_title(f"{plural(len(legacy), 'Maddog livery', 'Maddog liveries')} "
-                                  "in the old 2020 format won't load in the 2024 Maddog")
-            self.banner.set_button_label("Convert")
+            planes = {self.convertible[lv.path].target.title for lv in legacy}
+            where = planes.pop() if len(planes) == 1 else "their 2024 aircraft"
+            self.banner.set_title(f"{plural(len(legacy), 'livery', 'liveries')} in the old 2020 format "
+                                  f"won't load in {where}")
+            self.banner.set_button_label("Convert (Beta)")
             self.banner.set_revealed(True)
         elif core.sim_running():
             self.banner.set_title("MSFS is running: changes show up after you restart the sim")
@@ -655,6 +677,17 @@ class Window(Adw.ApplicationWindow):
                 pbtn.add_css_class("osd")
                 pbtn.connect("clicked", lambda *_: self.change_picture(lv))
                 box.append(pbtn)
+            for icon, tip, cb, show in (
+                    ("mlm-edit-undo-symbolic", "Revert to Original (the 2020 version)",
+                     lambda *_: self.confirm_revert(lv), lv.package in getattr(self, "converted", {})),
+                    ("mlm-go-jump-symbolic", "Convert to the MSFS 2024 format (Beta)",
+                     lambda *_: self.confirm_convert([lv]), lv.path in getattr(self, "convertible", {}))):
+                if show:
+                    b = Gtk.Button(icon_name=icon, tooltip_text=tip)
+                    b.add_css_class("circular")
+                    b.add_css_class("osd")
+                    b.connect("clicked", cb)
+                    box.append(b)
             btn = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove livery")
             btn.add_css_class("circular")
             btn.add_css_class("osd")
@@ -673,6 +706,8 @@ class Window(Adw.ApplicationWindow):
         row.append(sub)
         if lv.legacy:
             row.append(pill("2020 format", "legacy"))
+        if lv.package in getattr(self, "converted", {}):
+            row.append(pill("Converted", "converted"))
         if lv.builtin:
             row.append(pill("Included", "builtin"))
         row.append(pill(core.VARIANT_LABEL.get(lv.variant, "") if lv.variant else "All"))
@@ -717,8 +752,23 @@ class Window(Adw.ApplicationWindow):
         row.add_prefix(Adw.Clamp(child=pic, maximum_size=ROW_THUMB_W, tightening_threshold=ROW_THUMB_W))
         if lv.is_maddog and lv.variant:
             row.add_suffix(pill(core.VARIANT_LABEL[lv.variant]))
-        if lv.is_maddog and lv.legacy:
+        if lv.legacy and not lv.builtin:
             row.add_suffix(pill("2020 format", "legacy"))
+        if lv.package in getattr(self, "converted", {}):
+            row.add_suffix(pill("Converted", "converted"))
+            rv = Gtk.Button(label="Revert to Original", valign=Gtk.Align.CENTER,
+                            tooltip_text="Put the original 2020 version back")
+            rv.add_css_class("flat")
+            rv.connect("clicked", lambda *_: self.confirm_revert(lv))
+            row.add_suffix(rv)
+        if lv.path in getattr(self, "convertible", {}):
+            cv = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="; ".join(self.convertible[lv.path].notes))
+            cbox = Gtk.Box(spacing=6)
+            cbox.append(Gtk.Label(label="Convert"))
+            cbox.append(pill("Beta", "beta"))
+            cv.set_child(cbox)
+            cv.connect("clicked", lambda *_: self.confirm_convert([lv]))
+            row.add_suffix(cv)
         if lv.builtin:
             row.add_suffix(pill("Included", "builtin"))
         else:
@@ -1652,9 +1702,55 @@ class Window(Adw.ApplicationWindow):
 
     def on_banner(self, *_):
         legacy = getattr(self, "_legacy", [])
-        if not legacy:
+        if legacy:
+            self.confirm_convert(legacy)
+
+    def confirm_convert(self, liveries):
+        if core.sim_running():
+            self.toast("Close MSFS first, then convert")
             return
-        dlg = InstallDialogConvert(self, legacy)
+        names = "\n".join(f"• {lv.name}" for lv in liveries[:8]) + ("\n…" if len(liveries) > 8 else "")
+        notes = {n for lv in liveries for n in self.convertible[lv.path].notes[1:]}
+        body = (f"{names}\n\nThe converter is in beta: check the result in the sim. The original 2020 "
+                "versions are kept, so each one can be put back with Revert to Original."
+                + ("\n\n" + "\n".join(sorted(notes)) if notes else ""))
+        dlg = Adw.AlertDialog(heading=f"Convert {plural(len(liveries), 'livery', 'liveries')} to the "
+                                      "MSFS 2024 format? (Beta)", body=body)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("convert", "Convert")
+        dlg.set_response_appearance("convert", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("convert")
+        dlg.set_close_response("cancel")
+        dlg.connect("response", lambda _d, r: r == "convert" and InstallDialogConvert(self, liveries).present(self))
+        dlg.present(self)
+
+    def confirm_revert(self, lv):
+        rec = self.converted.get(lv.package)
+        if not rec:
+            return
+        if core.sim_running():
+            self.toast("Close MSFS first, then revert")
+            return
+        dlg = Adw.AlertDialog(
+            heading=f"Revert {lv.name} to the original?",
+            body=f"The converted livery ({lv.package}) goes to the trash, and the original 2020 version "
+                 f"({rec['original']}, kept since {rec.get('converted', 'the conversion')}) goes back into "
+                 "Community. The 2020 version won't load in a 2024-format aircraft.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("revert", "Revert to Original")
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+
+        def on_resp(_d, r):
+            if r != "revert":
+                return
+            try:
+                convert.revert(lv.package)
+                self.toast(f"{lv.name}: original 2020 version restored")
+            except (core.InstallError, OSError) as e:
+                self.toast(f"Couldn't revert: {e}")
+            self.refresh()
+        dlg.connect("response", on_resp)
         dlg.present(self)
 
     def choose_community(self, then=None):
@@ -1751,7 +1847,7 @@ class InstallDialogConvert(InstallDialog):
             self.log(f"── {lv.name}")
             try:
                 self.progress(None)
-                new = core.convert_installed(lv, log=self.log)
+                new = convert.convert_installed(lv, log=self.log, all_targets=self.win.convert_targets)
                 self.log(f"✔ Now {os.path.basename(new)}")
                 self.ok.append(lv.name)
             except Exception as e:

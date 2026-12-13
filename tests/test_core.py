@@ -1,6 +1,7 @@
 """Unit tests that need no sim install: python3 -m unittest discover -s tests"""
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -382,6 +383,107 @@ class V3Tests(unittest.TestCase):
 
 
 @unittest.skipUnless(__import__("importlib").util.find_spec("gi"), "needs PyGObject")
+class ConvertTests(unittest.TestCase):
+    """The general 2020 → 2024 converter, on a made-up 2024-format aircraft."""
+
+    def setUp(self):
+        from msfsmodmanager import convert
+        self.convert = convert
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.community = os.path.join(self.d, "Packages", "Community")
+        os.makedirs(self.community)
+        self._saved = (core.DATA_HOME, core._community_cache, core.trash)
+        core.DATA_HOME = os.path.join(self.d, "data")
+        core._community_cache = self.community
+        self.trashed = []
+        core.trash = lambda p: (self.trashed.append(p), shutil.rmtree(p))
+        # a 2024-format aircraft: its own livery keeps FUSELAGE outside; the model uses WINGS too
+        ac = os.path.join(self.community, "acme-jet", "SimObjects", "Airplanes", "ACME_JET_NATIVE")
+        own = os.path.join(ac, "liveries", "acme", "House", "texture.exterior")
+        os.makedirs(own)
+        self.ref_dfd, _ = make_ref_ktx2(os.path.join(own, "FUSELAGE.PNG.KTX2"))
+        with open(os.path.join(own, "FUSELAGE.PNG.KTX2.json"), "w") as fh:
+            fh.write('{"Version":2}')
+        with open(os.path.join(ac, "liveries", "acme", "House", "livery.cfg"), "w") as fh:
+            fh.write('[GENERAL]\nname="House"\n')
+        os.makedirs(os.path.join(ac, "common", "texture"))
+        make_ref_ktx2(os.path.join(ac, "common", "texture", "WINGS.PNG.KTX2"))
+        os.makedirs(os.path.join(ac, "common", "model"))
+        with open(os.path.join(ac, "common", "model", "jet_ext.gltf"), "w") as fh:
+            json.dump({"images": [{"uri": "../../liveries/acme/House/texture.exterior/FUSELAGE.PNG.KTX2"},
+                                  {"uri": "../texture/WINGS.PNG.KTX2"}]}, fh)
+        with open(os.path.join(ac, "common", "model", "jet_interior.gltf"), "w") as fh:
+            json.dump({"images": [{"uri": "../texture/PANEL.PNG.KTX2"}]}, fh)
+        with open(os.path.join(ac, "aircraft.cfg"), "w") as fh:
+            fh.write("[GENERAL]\n")
+
+    def tearDown(self):
+        core.DATA_HOME, core._community_cache, core.trash = self._saved
+        self.tmp.cleanup()
+
+    def make_2020(self, textures=("FUSELAGE", "WINGS", "OLDPART"), base="ACME_JET"):
+        pkg = os.path.join(self.community, "old-acme-livery")
+        ac = os.path.join(pkg, "SimObjects", "Airplanes", "ACME_JET_PAINT")
+        tex = os.path.join(ac, "texture.paint")
+        os.makedirs(tex)
+        self.blocks = {t: make_dds_bc1(os.path.join(tex, t + ".PNG.DDS")) for t in textures}
+        with open(os.path.join(ac, "aircraft.cfg"), "w") as fh:
+            fh.write(f'[VARIATION]\nbase_container="..\\{base}"\n[FLTSIM.0]\ntexture="paint"\n'
+                     'atc_id="N123AB"\nui_variation="Acme Air"\nui_createdby="Pat"\n')
+        with open(os.path.join(pkg, "manifest.json"), "w") as fh:
+            json.dump({"title": "Acme Air", "content_type": "LIVERY"}, fh)
+        core.write_layout(pkg)
+        return pkg, os.path.join(ac, "aircraft.cfg")
+
+    def test_target_learnt_from_the_aircraft(self):
+        (t,) = self.convert.targets(self.community)
+        self.assertEqual(t.folder, "ACME_JET_NATIVE")
+        self.assertEqual(t.placement["FUSELAGE.PNG.KTX2"], ["texture.exterior"])
+        self.assertEqual(t.placement["WINGS.PNG.KTX2"], ["texture.exterior"])
+        self.assertEqual(t.placement["PANEL.PNG.KTX2"], ["texture.interior"])
+        self.assertFalse(t.locked)
+
+    def test_check_matches_by_name_and_textures(self):
+        _, cfg = self.make_2020()
+        c = self.convert.check(cfg, self.convert.targets(self.community))
+        self.assertTrue(c.ok)
+        self.assertEqual((c.used, c.total), (2, 3))
+
+    def test_check_refuses_a_remodelled_aircraft(self):
+        _, cfg = self.make_2020(("NOSE", "TAIL", "FIN", "WINGS"))
+        c = self.convert.check(cfg, self.convert.targets(self.community))
+        self.assertFalse(c.ok)
+        self.assertIn("Too few match", " ".join(c.notes))
+
+    def test_convert_keeps_original_and_reverts(self):
+        pkg, _ = self.make_2020()
+        lv = next(lv for lv in core.scan(self.community) if lv.package == "old-acme-livery")
+        self.assertTrue(lv.legacy)
+        new = self.convert.convert_installed(lv, self.community, log=lambda *_: None)
+        self.assertEqual(os.path.basename(new), "pat-acme-jet-livery-n123ab")
+        self.assertFalse(os.path.exists(pkg))           # moved out of Community, not deleted
+        liv = os.path.join(new, "SimObjects", "Airplanes", "ACME_JET_NATIVE", "liveries", "pat", "N123AB")
+        out = rb(os.path.join(liv, "texture.exterior", "FUSELAGE.PNG.KTX2"))
+        self.assertIn(self.blocks["FUSELAGE"][32:] + self.blocks["FUSELAGE"][:32], out)   # KTX2: smallest mip first
+        self.assertIn(self.ref_dfd, out)
+        self.assertTrue(os.path.exists(os.path.join(liv, "texture.exterior", "WINGS.PNG.KTX2")))
+        self.assertFalse(os.path.exists(os.path.join(liv, "texture.exterior", "OLDPART.PNG.KTX2")))
+        cfg = open(os.path.join(liv, "livery.cfg")).read()
+        self.assertIn('name="Acme Air"', cfg)
+        self.assertNotIn("required_tags", cfg)
+        self.assertIn("pat-acme-jet-livery-n123ab", self.convert.records())
+        conv = next(lv for lv in core.scan(self.community) if lv.package == "pat-acme-jet-livery-n123ab")
+        self.assertFalse(conv.legacy)
+        back = self.convert.revert("pat-acme-jet-livery-n123ab", self.community)
+        self.assertEqual(back, pkg)
+        self.assertTrue(os.path.exists(os.path.join(pkg, "manifest.json")))
+        self.assertEqual(self.trashed, [new])
+        self.assertEqual(self.convert.records(), {})
+        with self.assertRaises(core.InstallError):
+            self.convert.revert("pat-acme-jet-livery-n123ab", self.community)
+
+
 class PictureTests(unittest.TestCase):
     def setUp(self):
         from msfsmodmanager import pictures

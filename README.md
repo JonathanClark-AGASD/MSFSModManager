@@ -18,7 +18,8 @@ checks it, fixes its file list if the author's is wrong and puts it in your Comm
 - **Storage** tab: how much space Flight Simulator takes on this PC in total, split by kind (add-on
   aircraft, liveries, other add-ons, stock aircraft, other sim content, streamed and rolling cache,
   the game itself), then every item biggest first. Also shows free space on the drive.
-- **Picture Size** (menu): Small, Medium or Large pictures for livery cards and list rows.
+- **Picture size:** Small, Medium or Large pictures for livery cards and list rows. Switch it under
+  the search on the Add-ons tab, or from the menu.
 - Each livery shows how much space it takes, with a total per aircraft.
 - **Add-ons** tab: every Community package by category (Aircraft, Liveries, Scenery,
   Utilities & Mods), with search, an on/off switch and a remove button.

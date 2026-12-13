@@ -328,6 +328,11 @@ class Window(Adw.ApplicationWindow):
         refresh.connect("clicked", lambda *_: self.refresh())
         hb.pack_end(refresh)
 
+        size = os.environ.get("MLM_PICTURE_SIZE") or core.load_settings().get("picture_size", "medium")
+        set_picture_size(size)
+        act = Gio.SimpleAction.new_stateful("picture-size", GLib.VariantType.new("s"), GLib.Variant("s", size))
+        act.connect("activate", self.on_picture_size)
+        self.add_action(act)
         self.stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
         hb.set_title_widget(switcher)
@@ -369,11 +374,6 @@ class Window(Adw.ApplicationWindow):
             act.connect("activate", cb)
             self.add_action(act)
 
-        size = os.environ.get("MLM_PICTURE_SIZE") or core.load_settings().get("picture_size", "medium")
-        set_picture_size(size)
-        act = Gio.SimpleAction.new_stateful("picture-size", GLib.VariantType.new("s"), GLib.Variant("s", size))
-        act.connect("activate", self.on_picture_size)
-        self.add_action(act)
         Adw.StyleManager.get_default().connect("notify::dark", lambda *_: self._fill_storage())
 
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
@@ -493,7 +493,35 @@ class Window(Adw.ApplicationWindow):
         n = self.livery_size(lv)
         return describe(lv) + (f" · {core.human_size(n)}" if n else "")
 
+    def _picture_size_switch(self):
+        """Small / Medium / Large pictures, the same setting as Menu → Picture Size."""
+        box = Gtk.Box(spacing=8)
+        lab = Gtk.Label(label="Pictures")
+        lab.add_css_class("dim-label")
+        lab.add_css_class("caption")
+        box.append(lab)
+        tg = Adw.ToggleGroup(tooltip_text="Picture size for livery cards and list rows")
+        for key, label in (("small", "Small"), ("medium", "Medium"), ("large", "Large")):
+            tg.add(Adw.Toggle(name=key, label=label))
+        tg.set_active_name(self.lookup_action("picture-size").get_state().get_string())
+        tg.connect("notify::active-name", self._on_size_switch)
+        self._size_switches = getattr(self, "_size_switches", []) + [tg]
+        box.append(tg)
+        return box
+
+    def _on_size_switch(self, tg, *_):
+        name = tg.get_active_name()
+        current = self.lookup_action("picture-size").get_state().get_string()
+        # only a click counts: the group also reports a choice while it's being set up
+        if name and name != current and tg.get_mapped():
+            self.activate_action("win.picture-size", GLib.Variant("s", name))
+
     def on_picture_size(self, act, value):
+        if act.get_state().get_string() == value.get_string():
+            return
+        for tg in getattr(self, "_size_switches", []):
+            if tg.get_active_name() != value.get_string():
+                tg.set_active_name(value.get_string())
         act.set_state(value)
         set_picture_size(value.get_string())
         core.save_settings(picture_size=value.get_string())
@@ -998,10 +1026,13 @@ class Window(Adw.ApplicationWindow):
         self.addon_search.connect("search-changed", lambda *_: self._apply_addon_filter())
         bar.append(self.addon_search)
         page.append(bar)
-        self.addon_status = Gtk.Label(xalign=0, margin_start=18, margin_bottom=2)
+        under = Gtk.Box(spacing=12, margin_start=18, margin_end=18, margin_bottom=2)
+        self.addon_status = Gtk.Label(xalign=0, hexpand=True)
         self.addon_status.add_css_class("dim-label")
         self.addon_status.add_css_class("caption")
-        page.append(self.addon_status)
+        under.append(self.addon_status)
+        under.append(self._picture_size_switch())   # sits under the search field
+        page.append(under)
         self.addon_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                                  margin_top=6, margin_bottom=24, margin_start=12, margin_end=12)
         page.append(Gtk.ScrolledWindow(child=Adw.Clamp(child=self.addon_box, maximum_size=1000), vexpand=True))

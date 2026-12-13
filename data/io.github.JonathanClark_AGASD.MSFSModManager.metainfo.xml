@@ -61,6 +61,21 @@
     <category>Simulation</category>
   </categories>
   <releases>
+    <release version="0.4.0" date="2026-12-13" type="stable">
+      <description>
+        <p>Early build. New in this version:</p>
+        <ul>
+          <li>A side menu on every tab; the Maddog X now lives on the Aircraft and Liveries tabs, with MD-82, MD-83 and MD-88 under it</li>
+          <li>Install… and Run Windows Installer… on every tab</li>
+          <li>Convert 2020-format liveries for 2024-format aircraft (Beta), with Revert to Original</li>
+          <li>Rename liveries and add-ons, and choose a picture for any add-on</li>
+          <li>Side Programs: manage and launch programs that run alongside the sim, such as CabinSim</li>
+          <li>See add-ons from the MSFS Store</li>
+          <li>Built-in Help on installing each kind of add-on by hand</li>
+          <li>Jump from a Storage item to where it's managed</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-13" type="stable">
       <description>
         <p>Early build. New in this version:</p>

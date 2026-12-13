@@ -175,7 +175,7 @@ msfs-mod-manager FILE...                        # open the app and install these
 
 Run the tests with `python3 -m unittest discover -s tests`. They need no sim install.
 
-Releases are automatic: pushing a tag such as `v0.3.0` runs the tests, builds and signs the
+Releases are automatic: pushing a tag such as `v0.4.0` runs the tests, builds and signs the
 Flatpak, publishes the update channel on GitHub Pages and attaches the `.flatpak` file to that
 tag's release (`.github/workflows/release.yml`).
 

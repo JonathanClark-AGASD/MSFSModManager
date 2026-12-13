@@ -135,15 +135,17 @@ def _target(package, acdir):
 
 
 def targets(community=None):
-    """Every aircraft in Community that's in the MSFS 2024 format (has a livery of its own)."""
+    """Every aircraft in Community or Community2024 that's in the MSFS 2024 format (has a livery
+    of its own)."""
     community = community or core.community_path()
     out = []
-    try:
-        names = sorted(os.listdir(community))
-    except OSError:
-        return out
-    for name in names:
-        pkg = os.path.join(community, name)
+    names = []
+    for folder in (community, core.community2024_path(community)):
+        try:
+            names += [(n, os.path.join(folder, n)) for n in sorted(os.listdir(folder))]
+        except OSError:
+            continue
+    for name, pkg in names:
         airplanes = core._ci(pkg, "SimObjects", "Airplanes")
         if name.startswith(".") or not airplanes or not core._is_aircraft_package(airplanes):
             continue
@@ -240,11 +242,12 @@ def records():
 
 
 def convert(cfg, target, community=None, replace=False, log=print, original=None, move_original=False,
-            root=None):
+            root=None, folder=None):
     """Convert the 2020 livery whose aircraft.cfg is `cfg` for `target`. `original` is the 2020
     package folder to keep for Revert (moved there when it's in Community, else copied).
-    Returns the new package's path."""
+    `folder`: where the new package goes (default Community). Returns the new package's path."""
     community = community or core.community_path()
+    folder = folder or community
     raw = core.read_text(cfg)
     prof = target.profile
     base = core.cfg_value(raw, "base_container").replace("/", "\\").split("\\")[-1].upper()
@@ -259,7 +262,7 @@ def convert(cfg, target, community=None, replace=False, log=print, original=None
     creator = core.slug(author if author.upper() != prof.get("not_creator", "\0") else "community")
     word = prof.get("pkg_word") or core.slug(re.sub(r"[_\- ]?(native|msfs2024|2024)$", "", target.folder, flags=re.I))
     pkg_name = f"{creator}-{word}-livery-{core.slug(reg)}"
-    staged = os.path.join(community, f".mlm-staging-{pkg_name}")
+    staged = os.path.join(folder, f".mlm-staging-{pkg_name}")
     shutil.rmtree(staged, ignore_errors=True)
     liv = os.path.join(staged, "SimObjects", "Airplanes", target.folder, "liveries", creator, reg)
     label = core.VARIANT_LABEL.get(tag, "") if tag else ""
@@ -307,7 +310,7 @@ def convert(cfg, target, community=None, replace=False, log=print, original=None
     except Exception:
         shutil.rmtree(staged, ignore_errors=True)
         raise
-    new = core._place(staged, community, pkg_name, replace, log)
+    new = core._place(staged, community, pkg_name, replace, log, folder=folder)
     if original:
         _keep(original, os.path.basename(new), target, move_original, log)
     return new
@@ -323,8 +326,11 @@ def _keep(original, new_pkg, target, move, log):
     else:
         shutil.copytree(original, dst)
     with open(os.path.join(home, "record.json"), "w") as fh:
-        json.dump({"package": new_pkg, "original": os.path.basename(dst), "aircraft": target.folder,
-                   "converted": time.strftime("%Y-%m-%d %H:%M"), "moved_from_community": move}, fh, indent=2)
+        rec = {"package": new_pkg, "original": os.path.basename(dst), "aircraft": target.folder,
+               "converted": time.strftime("%Y-%m-%d %H:%M"), "moved_from_community": move}
+        if move and core.is_2024_folder(os.path.dirname(original.rstrip("/"))):
+            rec["folder"] = core.COMMUNITY2024     # Revert puts it back there
+        json.dump(rec, fh, indent=2)
     log("  The original 2020 version is kept, so this can be reverted")
 
 
@@ -335,10 +341,12 @@ def convert_installed(livery, community=None, log=print, all_targets=None):
     c = check(cfg, all_targets)
     if not c.ok:
         raise core.InstallError(" ".join(c.notes))
-    pkg = os.path.join(community, livery.package)
-    if not os.path.isdir(pkg):
-        pkg = os.path.join(core.disabled_path(community), livery.package)
-    return convert(cfg, c.target, community, True, log, original=pkg, move_original=True)
+    pkg = livery.pkg_path if livery.folder else core.find_package(livery.package, community)
+    if not pkg:
+        raise core.InstallError(f"{livery.package} isn't installed any more")
+    # the converted livery stays in the folder the original was in (Community or Community2024)
+    home = core.community2024_path(community) if core.is_2024_folder(os.path.dirname(pkg)) else community
+    return convert(cfg, c.target, community, True, log, original=pkg, move_original=True, folder=home)
 
 
 def revert(package, community=None):
@@ -351,13 +359,15 @@ def revert(package, community=None):
     orig = os.path.join(home, "original", rec["original"])
     if not os.path.isdir(orig):
         raise core.InstallError("the kept original is missing")
-    dest = os.path.join(community, rec["original"])
+    back_to = core.community2024_path(community) if rec.get("folder") == core.COMMUNITY2024 else community
+    dest = os.path.join(back_to, rec["original"])
     if os.path.exists(dest):
-        raise core.InstallError(f"something named {rec['original']} is already in Community")
-    for where in (community, core.disabled_path(community)):
+        raise core.InstallError(f"something named {rec['original']} is already in {os.path.basename(back_to)}")
+    for where, _ in core.addon_folders(community):
         p = os.path.join(where, package)
         if os.path.isdir(p):
             core.trash(p)
+    os.makedirs(back_to, exist_ok=True)
     shutil.move(orig, dest)
     shutil.rmtree(home, ignore_errors=True)
     return dest

@@ -30,6 +30,8 @@ class Item:
     size: int
     detail: str = ""
     package: str = ""  # Community package folder, for add-ons (lets the app jump to it)
+    path: str = ""     # that package's folder (Community or Community2024)
+    only2024: bool = False   # in Community2024: MSFS 2024 only
 
 
 @dataclass
@@ -104,7 +106,7 @@ def scan(packages=None, community=None):
             detail.append(f"{p.liveries} {'livery' if p.liveries == 1 else 'liveries'}")
         if not p.enabled:
             detail.append("switched off")
-        items.append(Item(p.title, _package_kind(p), p.size, " · ".join(detail), p.name))
+        items.append(Item(p.title, _package_kind(p), p.size, " · ".join(detail), p.name, p.path, p.only2024))
 
     packages_dir = os.path.dirname(community.rstrip("/"))
     local = aircraft._official_installs(packages_dir)

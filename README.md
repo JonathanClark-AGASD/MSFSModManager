@@ -10,11 +10,16 @@ liveries and add-ons when the sim runs through Steam and Proton.
 Drop a downloaded `.zip`, `.rar` or `.7z` on the window. The app finds the package inside,
 checks it, fixes its file list if the author's is wrong and puts it in your Community folder.
 
+MSFS 2024 reads two add-on folders: **Community**, for add-ons shared with MSFS 2020, and
+**Community2024** (since Sim Update 4), for 2024-only add-ons that MSFS 2020 ignores. The app
+lists both, and marks add-ons from Community2024 with a **2024 only** tag. New installs go to
+Community; updating an add-on that's already in Community2024 replaces it there.
+
 Every tab has a side menu on the left for what it lists.
 
 - **Aircraft** tab: your add-on aircraft with their livery counts, plus the stock aircraft MSFS has
   downloaded or streams (side menu: your add-ons, downloaded, streamed).
-- **Liveries** tab: every livery in Community, with each aircraft in the side menu. Under
+- **Liveries** tab: every livery in Community and Community2024, with each aircraft in the side menu. Under
   **Maddog X** are MD-82 / MD-83 / MD-88; this replaces the Fly the Maddog X's own livery
   manager, which doesn't run under Proton. Each livery package has an on/off switch, and a pack
   with several liveries is one row that opens to show them (switch, rename, picture or remove the
@@ -125,7 +130,8 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
 - **Big installs:** a progress bar shows how far along it is. The app checks free space first,
   and moves extracted files instead of copying them when they're on the same drive.
 - **Switching off:** an add-on that's switched off moves to `Community-disabled`, next to
-  Community, where MSFS doesn't load it. Switching it back on moves it back.
+  Community, where MSFS doesn't load it. Switching it back on moves it back. Add-ons from
+  Community2024 wait in `Community2024-disabled` instead, so they go back to Community2024.
 - **Profiles:** in the Add-ons tab, **Profiles → Save Current Setup** remembers which add-ons
   are on. Switching to a profile turns add-ons on and off to match. Add-ons installed after
   the profile was saved are left alone.

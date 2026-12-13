@@ -74,6 +74,7 @@ CSS = b"""
 .tag.legacy { background: alpha(@warning_bg_color, 0.25); color: @warning_color; }
 .tag.converted { background: alpha(@success_bg_color, 0.25); color: @success_color; }
 .tag.beta { background: alpha(@accent_bg_color, 0.25); color: @accent_color; }
+.tag.only2024 { background: alpha(@purple_3, 0.22); color: mix(@purple_4, @window_fg_color, 0.35); }
 .row-thumb { border-radius: 6px; }
 .drop-hint { border: 2px dashed alpha(@accent_color, 0.6); border-radius: 18px;
              background: alpha(@accent_bg_color, 0.08); }
@@ -156,6 +157,13 @@ def pill(text, css=None):
     if css:
         lbl.add_css_class(css)
     return lbl
+
+
+def only2024_pill():
+    """Marks an add-on in Community2024: MSFS 2024 loads it, MSFS 2020 doesn't."""
+    tag = pill("2024 only", "only2024")
+    tag.set_tooltip_text("In the Community2024 folder: MSFS 2024 loads it, MSFS 2020 doesn't")
+    return tag
 
 
 def plural(n, one="livery", many="liveries"):
@@ -565,12 +573,18 @@ class Window(Adw.ApplicationWindow):
             return None
         key = lv.path
         if key not in self._livery_sizes:
-            pkg = next((p for p in self.packages if p.name == lv.package), None)
+            pkg = self._package_of(lv)
             if pkg is not None and pkg.liveries == 1 and pkg.size:
                 self._livery_sizes[key] = pkg.size
             else:
                 self._livery_sizes[key] = core.tree_size(lv.path)
         return self._livery_sizes[key]
+
+    def _package_of(self, lv):
+        """The add-on (Package) a livery is in: matched by folder, as Community and Community2024
+        could both hold a package of the same name."""
+        path = lv.pkg_path
+        return next((p for p in self.packages if p.path == path), None)
 
     def _livery_total(self, items):
         total = sum(self.livery_size(lv) or 0 for lv in items)
@@ -676,7 +690,7 @@ class Window(Adw.ApplicationWindow):
         return self.variant == "all" or lv.variant in ("", self.variant)
 
     def _fill_all(self):
-        self._pkg_by_name = {p.name: p for p in self.packages}
+        self._pkg_by_path = {p.path: p for p in self.packages}
         while (child := self.all_box.get_first_child()) is not None:
             self.all_box.remove(child)
         groups = core.group_by_aircraft(self.liveries)
@@ -693,14 +707,14 @@ class Window(Adw.ApplicationWindow):
             packs = {}
             for lv in items:
                 if not lv.builtin:
-                    packs.setdefault(lv.package, []).append(lv)
+                    packs.setdefault(lv.pkg_path, []).append(lv)
             done = set()
             for lv in sorted(items, key=lambda x: (not x.builtin, x.name.lower())):
-                pkg = self._pkg_by_name.get(lv.package)
-                if pkg is not None and len(packs.get(lv.package, ())) > 1:
-                    if lv.package not in done:      # a pack: one row that opens to its liveries
-                        done.add(lv.package)
-                        row = self._pack_row(pkg, sorted(packs[lv.package], key=lambda x: x.name.lower()))
+                pkg = self._pkg_by_path.get(lv.pkg_path)
+                if pkg is not None and len(packs.get(lv.pkg_path, ())) > 1:
+                    if lv.pkg_path not in done:      # a pack: one row that opens to its liveries
+                        done.add(lv.pkg_path)
+                        row = self._pack_row(pkg, sorted(packs[lv.pkg_path], key=lambda x: x.name.lower()))
                         grp.rows.append(row)
                         grp.add(row)
                     continue
@@ -726,7 +740,7 @@ class Window(Adw.ApplicationWindow):
         pic.set_margin_bottom(6)
         THUMBS.get(p.thumbnail or lvs[0].thumbnail, ROW_THUMB_W, ROW_THUMB_H, pic)
         exp.add_prefix(Adw.Clamp(child=pic, maximum_size=ROW_THUMB_W, tightening_threshold=ROW_THUMB_W))
-        suffixes = []
+        suffixes = [only2024_pill()] if p.only2024 else []
         if p.enabled:
             pick = self._package_picture_action(p)
             if pick:
@@ -775,6 +789,8 @@ class Window(Adw.ApplicationWindow):
         pic.set_margin_bottom(6)
         THUMBS.get(lv.thumbnail, ROW_THUMB_W, ROW_THUMB_H, pic)
         row.add_prefix(Adw.Clamp(child=pic, maximum_size=ROW_THUMB_W, tightening_threshold=ROW_THUMB_W))
+        if lv.only2024 and (pkg is not None or lv.builtin):   # a pack's liveries: the pack row has the tag
+            row.add_suffix(only2024_pill())
         if lv.is_maddog and lv.variant:
             row.add_suffix(pill(core.VARIANT_LABEL[lv.variant]))
         if lv.legacy and not lv.builtin and (lv.is_maddog or lv.path in getattr(self, "convertible", {})):
@@ -868,7 +884,7 @@ class Window(Adw.ApplicationWindow):
              "tooltip": "Stock aircraft that stream while you fly"},
         ], self.aircraft_kind, self._on_aircraft_menu)
         grp = Adw.PreferencesGroup(title="Your Add-on Aircraft",
-                                   description="Aircraft installed in your Community folder.")
+                                   description="Aircraft installed in your Community folders.")
         if not mine:
             grp.add(Adw.ActionRow(title="No add-on aircraft yet",
                                   subtitle="Use Install… for a download, or the arrow next to it → Run Windows Installer… "
@@ -993,7 +1009,7 @@ class Window(Adw.ApplicationWindow):
     def change_picture(self, lv):
         if pictures is None:
             return
-        pkg = next((p for p in self.packages if p.name == lv.package), None)
+        pkg = self._package_of(lv)
         if pkg is not None and pkg.liveries == 1:   # the package is just this livery: its picture too
             thumb = pictures.package_thumbnail(pkg)
             if thumb:
@@ -1057,7 +1073,7 @@ class Window(Adw.ApplicationWindow):
             return None
         if p.category == "Aircraft":
             return "Change the aircraft's picture (here and in MSFS)", lambda: self.change_aircraft_picture(p)
-        own = [lv for lv in self.liveries if lv.package == p.name and not lv.builtin]
+        own = [lv for lv in self.liveries if lv.pkg_path == p.path and not lv.builtin]
         if p.category == "Liveries" and len(own) == 1:
             return "Change the livery's picture (here and in MSFS)", lambda: self.change_picture(own[0])
         what = {"Scenery": "scenery", "Liveries": "livery pack"}.get(p.category, "add-on")
@@ -1211,6 +1227,8 @@ class Window(Adw.ApplicationWindow):
         dot.set_draw_func(lambda _a, cr, w, h: (cr.set_source_rgb(*storage_rgb(item.category)),
                                                 cr.arc(w / 2, h / 2, w / 2, 0, 6.2832), cr.fill()))
         row.add_prefix(dot)
+        if item.only2024:
+            row.add_suffix(only2024_pill())
         bar = Gtk.DrawingArea(content_width=220, content_height=8, valign=Gtk.Align.CENTER)
 
         def draw(_a, cr, w, h):
@@ -1230,27 +1248,29 @@ class Window(Adw.ApplicationWindow):
             jump = Gtk.Button(icon_name="mlm-go-jump-symbolic", valign=Gtk.Align.CENTER,
                               tooltip_text="Show it where it's managed")
             jump.add_css_class("flat")
-            jump.connect("clicked", lambda *_: self.jump_to_package(item.package))
+            jump.connect("clicked", lambda *_: self.jump_to_package(item.path or item.package))
             row.add_suffix(jump)
         else:
             row.add_suffix(Gtk.Box(width_request=34))   # keeps the sizes lined up
         row.set_tooltip_text(f"{item.name}: {core.human_size(item.size)}, {item.size / total:.1%} of the total")
         return row
 
-    def jump_to_package(self, name):
-        """Open an add-on where it's managed (Aircraft, Liveries or Add-ons) and
-        point it out."""
-        p = next((p for p in self.packages if p.name == name), None)
+    def jump_to_package(self, key):
+        """Open an add-on (its folder, or its package name) where it's managed (Aircraft, Liveries
+        or Add-ons) and point it out."""
+        p = next((p for p in self.packages if p.path == key), None) or \
+            next((p for p in self.packages if p.name == key), None)
         if p is None:
             self.toast("That add-on isn't installed any more")
             return
+        name, path = p.name, p.path
         target = None
         if p.category == "Aircraft":
             self.stack.set_visible_child_name("aircraft")
             self.aircraft_search.set_text("")
             self._apply_aircraft_search()
             target = next((r for _, r in getattr(self, "_aircraft_rows", [])
-                           if getattr(r, "package", None) is not None and r.package.name == name), None)
+                           if getattr(r, "package", None) is not None and r.package.path == path), None)
         elif p.category == "Liveries":
             self.stack.set_visible_child_name("all")
             self.select_livery_filter("all")
@@ -1258,8 +1278,8 @@ class Window(Adw.ApplicationWindow):
             self._apply_all_search()
             for g in getattr(self, "_groups", []):
                 for r in g.rows:
-                    if (r.livery is None and r.package.name == name) or \
-                            (r.livery is not None and r.livery.package == name):
+                    if (r.livery is None and r.package.path == path) or \
+                            (r.livery is not None and r.livery.pkg_path == path):
                         target = target or r
         if target is None:   # anything else, or not found above: the Add-ons tab lists every package
             self.stack.set_visible_child_name("addons")
@@ -1267,7 +1287,7 @@ class Window(Adw.ApplicationWindow):
             self.addon_search.set_text("")
             self._apply_addon_filter()
             target = next((r for g in getattr(self, "_addon_groups", []) for r in g.rows
-                           if r.package.name == name), None)
+                           if r.package.path == path), None)
         if target is not None:
             GLib.timeout_add(200, self._flash, target)
 
@@ -1553,6 +1573,8 @@ class Window(Adw.ApplicationWindow):
                              margin_top=6, margin_bottom=6)
             icon.add_css_class("dim-label")
             row.add_prefix(icon)
+        if p.only2024:
+            row.add_suffix(only2024_pill())
         if not p.enabled:
             row.add_suffix(pill("Disabled", "builtin"))
         if extra is not None:
@@ -1907,7 +1929,7 @@ class Window(Adw.ApplicationWindow):
             heading=f"Revert {lv.name} to the original?",
             body=f"The converted livery ({lv.package}) goes to the trash, and the original 2020 version "
                  f"({rec['original']}, kept since {rec.get('converted', 'the conversion')}) goes back into "
-                 "Community. The 2020 version won't load in a 2024-format aircraft.")
+                 f"{rec.get('folder') or 'Community'}. The 2020 version won't load in a 2024-format aircraft.")
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("revert", "Revert to Original")
         dlg.set_default_response("cancel")
@@ -1965,6 +1987,13 @@ class Window(Adw.ApplicationWindow):
         det = Adw.ActionRow(title="Detected",
                             subtitle=GLib.markup_escape_text(detected or "Nothing found automatically"))
         grp.add(det)
+        if core.community_path():
+            c24 = Adw.ActionRow(title="2024-only add-ons (Community2024, next to it)",
+                                subtitle=GLib.markup_escape_text(core.community2024_path()),
+                                subtitle_selectable=True)
+            if not os.path.isdir(core.community2024_path()):
+                c24.set_subtitle(GLib.markup_escape_text(core.community2024_path() + "  (not there yet)"))
+            grp.add(c24)
         btns = Gtk.Box(spacing=12, halign=Gtk.Align.END, margin_top=12)
         reset = Gtk.Button(label="Use Detected", sensitive=bool(custom and detected))
 
@@ -1983,10 +2012,15 @@ class Window(Adw.ApplicationWindow):
         page.add(grp)
         hold = Adw.PreferencesGroup(title="Disabled Add-ons",
                                     description="Switched-off packages wait here, next to Community, "
-                                                "where MSFS doesn't load them.")
+                                                "where MSFS doesn't load them. Ones from Community2024 "
+                                                "wait in their own folder, so they go back there.")
         hold.add(Adw.ActionRow(title="Holding folder",
                                subtitle=GLib.markup_escape_text(core.disabled_path() if core.community_path() else "—"),
                                subtitle_selectable=True))
+        if core.community_path():
+            hold.add(Adw.ActionRow(title="For Community2024",
+                                   subtitle=GLib.markup_escape_text(core.disabled_path(core.community2024_path())),
+                                   subtitle_selectable=True))
         page.add(hold)
         prefs.add(page)
         prefs.present(self)
@@ -2220,6 +2254,9 @@ class HelpDialog(Adw.Dialog):
             if win_path:
                 box.append(self._label("<b>The same folder, as Windows installers see it</b>"))
                 box.append(self._code(win_path))
+            box.append(self._label("<b>2024-only add-ons folder</b>"
+                                   + ("" if os.path.isdir(core.community2024_path()) else " (not there yet)")))
+            box.append(self._code(core.community2024_path()))
         else:
             box.append(self._label("<b>The Community folder wasn't found.</b> Start the sim once from Steam, "
                                    "or choose the folder in Preferences."))

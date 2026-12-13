@@ -167,6 +167,39 @@ def community_path(refresh=False):
     return _community_cache
 
 
+COMMUNITY2024 = "Community2024"
+
+
+def community2024_path(community=None):
+    """The 2024-only add-on folder (Sim Update 4 and later): Community2024, next to Community.
+    MSFS 2024 reads both; MSFS 2020 ignores this one. Returned even if it doesn't exist yet."""
+    community = community or community_path()
+    return os.path.join(os.path.dirname(community.rstrip("/")), COMMUNITY2024) if community else ""
+
+
+def is_2024_folder(folder):
+    """True for Community2024 and its switched-off holding folder."""
+    return os.path.basename(folder.rstrip("/")).lower() in (COMMUNITY2024.lower(), COMMUNITY2024.lower() + "-disabled")
+
+
+def addon_folders(community=None):
+    """[(folder, enabled)]: Community, Community2024 and their switched-off holding folders."""
+    community = community or community_path()
+    if not community:
+        return []
+    c24 = community2024_path(community)
+    return [(community, True), (c24, True), (disabled_path(community), False), (disabled_path(c24), False)]
+
+
+def find_package(name, community=None):
+    """Where the package folder `name` is (any of the add-on folders), or ''."""
+    for folder, _ in addon_folders(community):
+        p = os.path.join(folder, name)
+        if os.path.isdir(p):
+            return p
+    return ""
+
+
 def windows_path(path, prefix=None):
     """How a path inside the MSFS prefix looks to Windows programs (C:\\…), or ''."""
     prefix = prefix or find_prefix()
@@ -294,6 +327,16 @@ class Livery:
     legacy: bool = False     # old-style livery (base_container); for the Maddog this means unconverted
     extra: dict = field(default_factory=dict)
     enabled: bool = True     # False: its package is switched off (in Community-disabled)
+    folder: str = ""         # the folder holding its package (Community, Community2024, …-disabled)
+
+    @property
+    def pkg_path(self):
+        return os.path.join(self.folder, self.package) if self.folder else find_package(self.package)
+
+    @property
+    def only2024(self):
+        """In Community2024: loaded by MSFS 2024 only."""
+        return bool(self.folder) and is_2024_folder(self.folder)
 
     @property
     def aircraft_label(self):
@@ -344,16 +387,25 @@ def _is_aircraft_package(airplanes):
 
 
 def scan(community=None):
-    """All liveries in Community, native and legacy, for every aircraft."""
+    """All liveries in Community and Community2024 (native and legacy, every aircraft)."""
     community = community or community_path()
+    out = _scan_folder(community)
+    c24 = community2024_path(community)
+    if c24 and os.path.isdir(c24):
+        out += _scan_folder(c24)
+    return out
+
+
+def _scan_folder(community, only=None):
+    """The liveries in one add-on folder (or just in its package `only`, even a hidden staging one)."""
     out = []
     try:
-        packages = sorted(os.listdir(community))
+        packages = [only] if only else sorted(os.listdir(community))
     except OSError:
         return out
     for pkg in packages:
         root = os.path.join(community, pkg)
-        if pkg.startswith(".") or not os.path.isdir(root):
+        if (pkg.startswith(".") and not only) or not os.path.isdir(root):
             continue
         airplanes = _ci(root, "SimObjects", "Airplanes")
         if not airplanes or not os.path.isdir(airplanes):
@@ -371,7 +423,7 @@ def scan(community=None):
                     registration=cfg_value(raw, "atc_id"), airline=cfg_value(raw, "icao_airline"),
                     package=pkg, path=d, thumbnail=_thumb(d),
                     variant=tag if tag in VARIANT_LABEL else "",
-                    builtin=ships_aircraft))
+                    builtin=ships_aircraft, folder=community))
             # legacy liveries: <name>/aircraft.cfg with [VARIATION] base_container
             cfg = _ci(acdir, "aircraft.cfg")
             raw = read_text(cfg) if cfg else ""
@@ -384,26 +436,27 @@ def scan(community=None):
                     aircraft=target, name=cfg_value(raw, "ui_variation") or cfg_value(raw, "title") or ac,
                     registration=cfg_value(raw, "atc_id"), airline=cfg_value(raw, "icao_airline"),
                     package=pkg, path=acdir, thumbnail=_thumb(tdir),
-                    variant=MADDOG_VARIANTS.get(target.upper(), ""), legacy=True, builtin=ships_aircraft))
+                    variant=MADDOG_VARIANTS.get(target.upper(), ""), legacy=True, builtin=ships_aircraft,
+                    folder=community))
     return out
 
 
 def scan_all(community=None):
     """scan(), plus the liveries in switched-off packages (enabled=False)."""
     community = community or community_path()
-    out = scan(community)
-    off = disabled_path(community)
-    if os.path.isdir(off):
-        for lv in scan(off):
-            lv.enabled = False
-            out.append(lv)
+    out = []
+    for folder, enabled in addon_folders(community):
+        if os.path.isdir(folder):
+            for lv in _scan_folder(folder):
+                lv.enabled = enabled
+                out.append(lv)
     return out
 
 
 def scan_package(pkg_path):
     """Liveries inside a single package folder."""
     parent, name = os.path.split(pkg_path.rstrip("/"))
-    return [lv for lv in scan(parent) if lv.package == name]
+    return _scan_folder(parent, only=name)
 
 
 def group_by_aircraft(liveries):
@@ -678,15 +731,16 @@ def _copy_tree(src, dst, progress=None, movable=False):
 
 
 def _same_livery_elsewhere(staged, community, name):
-    """Packages (other than `name`) that already hold a livery with the same aircraft + registration."""
+    """Packages (other than `name`) that already hold a livery with the same aircraft + registration,
+    in Community or Community2024: {package name: its folder}."""
     new = {(lv.aircraft.upper(), lv.registration.upper()) for lv in scan_package(staged)
            if lv.registration}
-    hits = set()
+    hits = {}
     for lv in scan(community):
         if lv.package != name and not lv.builtin and \
                 (lv.aircraft.upper(), lv.registration.upper()) in new:
-            hits.add(lv.package)
-    return sorted(hits)
+            hits.setdefault(lv.package, lv.pkg_path)
+    return hits
 
 
 def package_version(pkg):
@@ -727,19 +781,21 @@ class AlreadyInstalled(InstallError):
         super().__init__(msg)
 
 
-def _place(staged, community, name, replace, log):
+def _place(staged, community, name, replace, log, folder=None):
+    """Move a staged package into place. A new one goes to `folder` (default Community); one that
+    is already installed is replaced where it is (Community or Community2024, on or off)."""
     dupes = _same_livery_elsewhere(staged, community, name)
-    final = os.path.join(community, name)
-    disabled = os.path.join(disabled_path(community), name)
-    existing = final if os.path.exists(final) else disabled if os.path.exists(disabled) else ""
+    final = os.path.join(folder or community, name)
+    existing = next((os.path.join(f, name) for f, _ in addon_folders(community)
+                     if os.path.exists(os.path.join(f, name))), "")
     if not replace and (dupes or existing):
         old = package_version(existing) if existing else ""
         new = package_version(staged)
         shutil.rmtree(staged, ignore_errors=True)
-        raise AlreadyInstalled(sorted(set(dupes + ([name] if existing else []))), old, new)
-    for d in dupes:
+        raise AlreadyInstalled(sorted(set(list(dupes) + ([name] if existing else []))), old, new)
+    for d, path in sorted(dupes.items()):
         log(f"Replacing existing {d}")
-        trash(os.path.join(community, d))
+        trash(path)
     if existing:
         old, new = package_version(existing), package_version(staged)
         if compare_versions(old, new) == "newer":
@@ -747,8 +803,8 @@ def _place(staged, community, name, replace, log):
         else:
             log(f"Replacing existing {name}")
         trash(existing)
-        if existing == disabled:
-            final = disabled   # keep it switched off, as it was
+        final = existing   # same folder as before: Community or Community2024, kept on or off
+    os.makedirs(os.path.dirname(final), exist_ok=True)
     os.rename(staged, final)
     return final
 
@@ -1049,8 +1105,8 @@ def remove(livery, community=None):
     community = community or community_path()
     if livery.builtin:
         raise InstallError("this livery comes with the aircraft itself and can't be removed on its own")
-    pkg = os.path.join(community, livery.package)
-    others = [lv for lv in scan(community) if lv.package == livery.package and lv.path != livery.path]
+    pkg = livery.pkg_path if livery.folder else os.path.join(community, livery.package)
+    others = [lv for lv in scan_package(pkg) if lv.path != livery.path]
     if not others:
         return _hold([pkg], community, livery.name)
     return _hold([livery.path], community, livery.name, relayout=pkg)
@@ -1091,11 +1147,18 @@ class Package:
     liveries: int = 0
     thumbnail: str = ""
 
+    @property
+    def only2024(self):
+        """In Community2024 (or its holding folder): loaded by MSFS 2024 only."""
+        return is_2024_folder(os.path.dirname(self.path.rstrip("/")))
+
 
 def disabled_path(community=None):
-    """Holding folder for disabled packages: next to Community, so MSFS doesn't load it."""
+    """Holding folder for switched-off packages, next to Community, where MSFS doesn't look:
+    Community-disabled, or Community2024-disabled for packages from Community2024."""
     community = community or community_path()
-    return os.path.join(os.path.dirname(community.rstrip("/")), "Community-disabled")
+    name = COMMUNITY2024 + "-disabled" if is_2024_folder(community) else "Community-disabled"
+    return os.path.join(os.path.dirname(community.rstrip("/")), name)
 
 
 def _layout_size(pkg):
@@ -1138,12 +1201,12 @@ def scan_packages(community=None):
     community = community or community_path()
     out = []
     livery_counts, livery_thumbs = {}, {}
-    for folder in (community, disabled_path(community)):
-        for lv in scan(folder):
-            livery_counts[lv.package] = livery_counts.get(lv.package, 0) + 1
-            if lv.thumbnail:
-                livery_thumbs.setdefault(lv.package, lv.thumbnail)
-    for folder, enabled in ((community, True), (disabled_path(community), False)):
+    for lv in scan_all(community):
+        key = lv.pkg_path
+        livery_counts[key] = livery_counts.get(key, 0) + 1
+        if lv.thumbnail:
+            livery_thumbs.setdefault(key, lv.thumbnail)
+    for folder, enabled in addon_folders(community):
         try:
             names = sorted(os.listdir(folder), key=str.lower)
         except OSError:
@@ -1156,22 +1219,24 @@ def scan_packages(community=None):
             if not isinstance(m, dict):
                 continue  # not a package (stray folder)
             cat = _category(pkg, m)
-            if cat == "Liveries" and not livery_counts.get(name):
+            if cat == "Liveries" and not livery_counts.get(pkg):
                 cat = "Utilities & Mods"   # texture/engine mods that only override files
             out.append(Package(
                 name=name, path=pkg, enabled=enabled,
                 title=str(m.get("title") or name).translate(_INVISIBLE).strip(),
                 creator=str(m.get("creator") or "").strip(), version=str(m.get("package_version") or ""),
                 content_type=str(m.get("content_type") or ""), category=cat,
-                size=_layout_size(pkg), liveries=livery_counts.get(name, 0),
-                thumbnail=_package_thumb(pkg, name) or livery_thumbs.get(name, "")))
+                size=_layout_size(pkg), liveries=livery_counts.get(pkg, 0),
+                thumbnail=_package_thumb(pkg, name) or livery_thumbs.get(pkg, "")))
     return out
 
 
 def set_enabled(pkg, enabled, community=None):
-    """Enable/disable a package by moving it between Community and the holding folder."""
+    """Enable/disable a package by moving it between its folder and that folder's holding folder:
+    Community ↔ Community-disabled, Community2024 ↔ Community2024-disabled."""
     community = community or community_path()
-    dest_dir = community if enabled else disabled_path(community)
+    home = community2024_path(community) if pkg.only2024 else community
+    dest_dir = home if enabled else disabled_path(home)
     os.makedirs(dest_dir, exist_ok=True)
     dest = os.path.join(dest_dir, pkg.name)
     if os.path.exists(dest):

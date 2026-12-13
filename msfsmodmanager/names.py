@@ -60,10 +60,7 @@ def for_package(p):
 def for_livery(lv, community=None):
     if lv.builtin:
         return None
-    community = community or core.community_path()
-    root = os.path.join(community, lv.package)
-    if not os.path.isdir(root):
-        root = os.path.join(core.disabled_path(community), lv.package)
+    root = lv.pkg_path if getattr(lv, "folder", "") else core.find_package(lv.package, community)
     if lv.legacy:
         cfg = core._ci(lv.path, "aircraft.cfg")
         return cfg and Subject(root, lv.package, os.path.relpath(cfg, root), "FLTSIM.0", "ui_variation",

@@ -172,7 +172,7 @@ def default_aircraft(community=None):
 
 
 def installed_aircraft(packages=None, liveries=None, community=None):
-    """Add-on aircraft in Community (and switched-off ones), with their livery counts."""
+    """Add-on aircraft in Community and Community2024 (and switched-off ones), with their livery counts."""
     community = community or core.community_path()
     packages = core.scan_packages(community) if packages is None else packages
     liveries = core.scan(community) if liveries is None else liveries

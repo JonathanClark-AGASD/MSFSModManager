@@ -483,6 +483,28 @@ class ConvertTests(unittest.TestCase):
             self.convert.revert("pat-acme-jet-livery-n123ab", self.community)
 
 
+    def test_convert_in_community2024_stays_there(self):
+        pkg, _ = self.make_2020()
+        c24 = os.path.join(self.d, "Packages", "Community2024")
+        os.makedirs(c24)
+        shutil.move(pkg, c24)
+        lv = next(lv for lv in core.scan(self.community) if lv.package == "old-acme-livery")
+        self.assertTrue(lv.only2024)
+        new = self.convert.convert_installed(lv, self.community, log=lambda *_: None)
+        self.assertEqual(os.path.dirname(new), c24)
+        self.assertEqual(self.convert.records()["pat-acme-jet-livery-n123ab"]["folder"], "Community2024")
+        back = self.convert.revert("pat-acme-jet-livery-n123ab", self.community)
+        self.assertEqual(back, os.path.join(c24, "old-acme-livery"))
+        self.assertEqual(self.trashed, [new])
+
+    def test_target_aircraft_in_community2024(self):
+        c24 = os.path.join(self.d, "Packages", "Community2024")
+        os.makedirs(c24)
+        shutil.move(os.path.join(self.community, "acme-jet"), c24)
+        (t,) = self.convert.targets(self.community)
+        self.assertEqual(t.folder, "ACME_JET_NATIVE")
+
+
 class NameTests(unittest.TestCase):
     def setUp(self):
         from msfsmodmanager import names
@@ -632,6 +654,181 @@ class CompanionTests(unittest.TestCase):
             self.c.add("x", os.path.join(self.d, "elsewhere.exe"))
 
 
+def livery_files(aircraft, name, reg):
+    return {f"SimObjects/Airplanes/{aircraft}/liveries/me/{name}/livery.cfg":
+            f'[GENERAL]\nname="{name}"\n[FLTSIM.0]\natc_id="{reg}"\n'}
+
+
+def zip_livery(path, name, version, aircraft, reg):
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(f"{name}/manifest.json", json.dumps({"title": name, "package_version": version}))
+        for rel, text in livery_files(aircraft, reg, reg).items():
+            zf.writestr(f"{name}/{rel}", text)
+        zf.writestr(f"{name}/layout.json", json.dumps({"content": []}))
+
+
+class Community2024Tests(unittest.TestCase):
+    """The second add-on folder MSFS 2024 reads since Sim Update 4 (2024-only add-ons)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.packages = os.path.join(self.d, "Packages")
+        self.community = os.path.join(self.packages, "Community")
+        self.c24 = os.path.join(self.packages, "Community2024")
+        os.makedirs(self.community)
+        os.makedirs(self.c24)
+        self._saved = (core.CONFIG_HOME, core.SETTINGS_FILE, core.DATA_HOME, core._community_cache, core.trash)
+        core.CONFIG_HOME = os.path.join(self.d, "config")
+        core.SETTINGS_FILE = os.path.join(core.CONFIG_HOME, "settings.json")
+        core.DATA_HOME = os.path.join(self.d, "data")
+        core._community_cache = self.community
+        self.trashed = []
+        core.trash = lambda p: (self.trashed.append(p), shutil.rmtree(p))
+        self.log = lambda *_: None
+
+    def tearDown(self):
+        (core.CONFIG_HOME, core.SETTINGS_FILE, core.DATA_HOME, core._community_cache, core.trash) = self._saved
+        self.tmp.cleanup()
+
+    def test_path_follows_community_and_a_chosen_folder(self):
+        self.assertEqual(core.community2024_path(self.community), self.c24)
+        self.assertEqual(core.community2024_path(), self.c24)
+        other = os.path.join(self.d, "Elsewhere", "Packages", "Community")
+        os.makedirs(other)
+        core.save_settings(community_path=other)
+        self.assertEqual(core.community2024_path(core.community_path(refresh=True)),
+                         os.path.join(self.d, "Elsewhere", "Packages", "Community2024"))
+        self.assertTrue(core.is_2024_folder(self.c24 + "/"))
+        self.assertTrue(core.is_2024_folder(core.disabled_path(self.c24)))
+        self.assertFalse(core.is_2024_folder(self.community))
+        self.assertEqual(core.disabled_path(self.c24), os.path.join(self.packages, "Community2024-disabled"))
+        self.assertEqual(core.disabled_path(self.community), os.path.join(self.packages, "Community-disabled"))
+
+    def test_scans_both_folders_and_tags_2024_only(self):
+        make_pkg(self.community, "shared-livery", extra_files=livery_files("JET", "Shared", "N1"))
+        make_pkg(self.c24, "new-livery", extra_files=livery_files("JET", "New", "N2"))
+        make_pkg(core.disabled_path(self.c24), "off-livery", extra_files=livery_files("JET", "Off", "N3"))
+        make_pkg(self.c24, "new-scenery")
+        self.assertEqual({lv.name: lv.only2024 for lv in core.scan(self.community)},
+                         {"Shared": False, "New": True})
+        self.assertEqual({lv.name: (lv.only2024, lv.enabled) for lv in core.scan_all(self.community)},
+                         {"Shared": (False, True), "New": (True, True), "Off": (True, False)})
+        lv = next(lv for lv in core.scan(self.community) if lv.name == "New")
+        self.assertEqual(lv.pkg_path, os.path.join(self.c24, "new-livery"))
+        pk = {p.name: (p.only2024, p.enabled, p.category, p.liveries) for p in core.scan_packages(self.community)}
+        self.assertEqual(pk, {"shared-livery": (False, True, "Liveries", 1),
+                              "new-livery": (True, True, "Liveries", 1),
+                              "off-livery": (True, False, "Liveries", 1),
+                              "new-scenery": (True, True, "Utilities & Mods", 0)})
+        self.assertEqual(core.find_package("off-livery", self.community),
+                         os.path.join(core.disabled_path(self.c24), "off-livery"))
+
+    def test_same_name_in_both_folders_is_kept_apart(self):
+        make_pkg(self.community, "twin", extra_files=livery_files("JET", "A", "N1"))
+        make_pkg(self.c24, "twin", extra_files=livery_files("JET", "B", "N2"))
+        make_pkg(self.c24, "twin2", extra_files=livery_files("JET", "C", "N3"))
+        counts = {(p.name, p.only2024): p.liveries for p in core.scan_packages(self.community)}
+        self.assertEqual(counts, {("twin", False): 1, ("twin", True): 1, ("twin2", True): 1})
+
+    def test_switch_off_and_on_returns_to_community2024(self):
+        make_pkg(self.c24, "mod24")
+        make_pkg(self.community, "mod")
+        for p in core.scan_packages(self.community):
+            core.set_enabled(p, False, self.community)
+        self.assertTrue(os.path.isdir(os.path.join(self.packages, "Community2024-disabled", "mod24")))
+        self.assertTrue(os.path.isdir(os.path.join(self.packages, "Community-disabled", "mod")))
+        self.assertEqual(os.listdir(self.c24), [])
+        for p in core.scan_packages(self.community):
+            self.assertFalse(p.enabled)
+            core.set_enabled(p, True, self.community)
+        self.assertTrue(os.path.isdir(os.path.join(self.c24, "mod24")))
+        self.assertTrue(os.path.isdir(os.path.join(self.community, "mod")))
+
+    def test_profile_brings_2024_add_on_back_to_its_folder(self):
+        make_pkg(self.c24, "mod24")
+        core.save_profile("on", core.scan_packages(self.community))
+        core.set_enabled(core.scan_packages(self.community)[0], False, self.community)
+        self.assertEqual(core.apply_profile("on", self.community), (1, []))
+        self.assertTrue(os.path.isdir(os.path.join(self.c24, "mod24")))
+
+    def test_new_installs_go_to_community_updates_stay_in_community2024(self):
+        z = os.path.join(self.d, "fresh.zip")
+        zip_pkg(z, "fresh", "1.0")
+        (out,) = core.install(z, community=self.community, log=self.log)
+        self.assertEqual(out, os.path.join(self.community, "fresh"))
+        make_pkg(self.c24, "mod24", version="1.0.0")
+        z = os.path.join(self.d, "mod24.zip")
+        zip_pkg(z, "mod24", "1.1.0")
+        with self.assertRaises(core.AlreadyInstalled) as cm:
+            core.install(z, community=self.community, log=self.log)
+        self.assertEqual(cm.exception.change, "newer")
+        (out,) = core.install(z, community=self.community, replace=True, log=self.log)
+        self.assertEqual(out, os.path.join(self.c24, "mod24"))
+        self.assertEqual(core.package_version(out), "1.1.0")
+        self.assertFalse(os.path.exists(os.path.join(self.community, "mod24")))
+
+    def test_update_of_switched_off_2024_add_on_stays_off(self):
+        make_pkg(core.disabled_path(self.c24), "mod24", version="1.0.0")
+        z = os.path.join(self.d, "mod24.zip")
+        zip_pkg(z, "mod24", "2.0.0")
+        (out,) = core.install(z, community=self.community, replace=True, log=self.log)
+        self.assertEqual(out, os.path.join(core.disabled_path(self.c24), "mod24"))
+        p = core.scan_packages(self.community)[0]
+        self.assertEqual((p.version, p.enabled, p.only2024), ("2.0.0", False, True))
+
+    def test_same_livery_in_community2024_is_found_and_replaced(self):
+        old = make_pkg(self.c24, "old-n123", extra_files=livery_files("JET", "Old", "N123"))
+        z = os.path.join(self.d, "new.zip")
+        zip_livery(z, "new-n123", "1.0", "JET", "N123")
+        with self.assertRaises(core.AlreadyInstalled) as cm:
+            core.install(z, community=self.community, log=self.log)
+        self.assertEqual(cm.exception.names, ["old-n123"])
+        core.install(z, community=self.community, replace=True, log=self.log)
+        self.assertEqual(self.trashed, [old])
+        self.assertTrue(os.path.isdir(os.path.join(self.community, "new-n123")))
+
+    def test_remove_livery_and_package_from_community2024_with_undo(self):
+        pkg = make_pkg(self.c24, "pack", extra_files={**livery_files("JET", "A", "N1"),
+                                                     **livery_files("JET", "B", "N2")})
+        a = next(lv for lv in core.scan(self.community) if lv.name == "A")
+        r = core.remove(a, self.community)
+        self.assertEqual([lv.name for lv in core.scan(self.community)], ["B"])
+        self.assertEqual(core.layout_problems(pkg), [])
+        r.undo()
+        self.assertEqual(sorted(lv.name for lv in core.scan(self.community)), ["A", "B"])
+        r = core.remove_package(core.scan_packages(self.community)[0], self.community)
+        self.assertFalse(os.path.exists(pkg))
+        r.undo()
+        self.assertTrue(os.path.isdir(pkg))
+
+    def test_rename_livery_in_community2024(self):
+        from msfsmodmanager import names
+        make_pkg(self.c24, "liv24", extra_files=livery_files("JET", "Old Name", "N1"))
+        lv = core.scan(self.community)[0]
+        subject = names.for_livery(lv, self.community)
+        self.assertEqual(subject.pkg_root, os.path.join(self.c24, "liv24"))
+        names.rename(subject, "New Name")
+        self.assertEqual(core.scan(self.community)[0].name, "New Name")
+
+    def test_aircraft_and_storage_see_community2024(self):
+        from msfsmodmanager import aircraft, storage
+        make_pkg(self.c24, "jet24", extra_files={"SimObjects/Airplanes/JET24/aircraft.cfg": "[GENERAL]\n",
+                                                 **livery_files("JET24", "House", "N9")})
+        (a,) = aircraft.installed_aircraft(community=self.community)
+        self.assertTrue(a.package.only2024)
+        rep = storage.scan(community=self.community)
+        item = next(i for i in rep.items if i.package == "jet24")
+        self.assertEqual((item.only2024, item.path), (True, os.path.join(self.c24, "jet24")))
+
+    def test_no_community2024_folder_is_fine(self):
+        os.rmdir(self.c24)
+        make_pkg(self.community, "mod")
+        self.assertEqual([p.name for p in core.scan_packages(self.community)], ["mod"])
+        self.assertEqual(core.scan(self.community), [])
+        core.set_enabled(core.scan_packages(self.community)[0], False, self.community)
+        self.assertFalse(os.path.exists(self.c24))
+
 @unittest.skipUnless(__import__("importlib").util.find_spec("gi"), "needs PyGObject")
 class PictureTests(unittest.TestCase):
     def setUp(self):
@@ -684,6 +881,24 @@ class PictureTests(unittest.TestCase):
         self.assertEqual(rb(lv.thumbnail), before)
         self.assertEqual(core.layout_problems(pkg), [])
         self.assertFalse(self.pictures.has_custom(lv))
+
+    def test_livery_picture_in_community2024(self):
+        c24 = os.path.join(self.d, "Packages", "Community2024")
+        liv = "SimObjects/Airplanes/MyPlane/liveries/me/N2"
+        pkg = make_pkg(c24, "livery24", extra_files={
+            f"{liv}/livery.cfg": '[GENERAL]\nname="N2"\n[FLTSIM.0]\natc_id="N2"\n'})
+        self.png(os.path.join(pkg, liv, "thumbnail", "thumbnail.png"), 600, 300)
+        core.write_layout(pkg)
+        lv = core.scan(self.community)[0]
+        before = rb(lv.thumbnail)
+        self.assertEqual(self.pictures._key(lv), os.path.join("livery24", core.slug(liv)))
+        own = self.pictures.add_own_image(lv, self.png(os.path.join(self.d, "mine.png"), 1600, 1600))
+        self.pictures.apply(lv, own)
+        self.assertEqual(core.layout_problems(pkg), [])
+        self.assertTrue(self.pictures.has_custom(lv))
+        self.pictures.restore(lv)
+        self.assertEqual(rb(lv.thumbnail), before)
+        self.assertEqual(core.layout_problems(pkg), [])
 
     def test_aircraft_picture_2020_style(self):
         cfg = '[FLTSIM.0]\ntitle="A"\ntexture=""\n\n[FLTSIM.1]\ntitle="B"\ntexture="red"\n'

@@ -25,13 +25,28 @@ The Community folder is inside it:
   Windows path: `C:\` is the prefix's `drive_c` folder.
 - Start the sim once before installing anything, so the folder exists.
 
+### Community and Community2024
+
+Since Sim Update 4, MSFS 2024 has a second add-on folder next to Community, in the same
+`Packages` folder: **Community2024**.
+
+- **Community** is for add-ons that work in both sims. MSFS 2024 reads it, and so does MSFS 2020
+  if it shares the folder.
+- **Community2024** is for add-ons made only for MSFS 2024. MSFS 2024 reads it too; MSFS 2020
+  ignores it.
+
+Put an add-on in one of the two, not both. If you're not sure, use Community. Some installers put
+2024-only add-ons into Community2024 themselves. This app lists both folders and marks add-ons
+from Community2024 with a **2024 only** tag. New installs go to Community, and an update to an
+add-on that's already in Community2024 stays there.
+
 Windows installers that ask for the Community folder want the Windows form of the same path:
 
 ```
 C:\users\steamuser\AppData\Roaming\Microsoft Flight Simulator 2024\Packages\Community
 ```
 
-**Close MSFS before adding or removing add-ons.** It only reads the Community folder when it starts.
+**Close MSFS before adding or removing add-ons.** It only reads the Community folders when it starts.
 
 ## 2. Unpack the download
 

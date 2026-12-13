@@ -30,8 +30,11 @@ def pictures_home():
 def _key(livery):
     if getattr(livery, "key", None):
         return livery.key
-    rel = os.path.relpath(livery.path, os.path.join(core.community_path(), livery.package)) \
-        if livery.path.startswith(core.community_path()) else os.path.basename(livery.path)
+    if getattr(livery, "folder", ""):     # Community or Community2024: same key either way
+        rel = os.path.relpath(livery.path, livery.pkg_path)
+    else:
+        rel = os.path.relpath(livery.path, os.path.join(core.community_path(), livery.package)) \
+            if livery.path.startswith(core.community_path()) else os.path.basename(livery.path)
     return os.path.join(core.slug(livery.package) or "pkg", core.slug(rel) or "livery")
 
 
@@ -317,6 +320,12 @@ def _aircraft_targets(package, liveries):
     return targets, extras
 
 
+def _pkg_dir(livery, community):
+    if getattr(livery, "folder", ""):
+        return livery.pkg_path
+    return os.path.join(community, livery.package)
+
+
 def apply(livery, src, community=None):
     """Make `src` the livery's picture in the app and in MSFS."""
     community = community or core.community_path()
@@ -325,7 +334,7 @@ def apply(livery, src, community=None):
     targets = thumbnail_targets(livery)
     if not targets:
         raise core.InstallError("this livery has no picture files to change")
-    pkg = getattr(livery, "pkg_root", None) or os.path.join(community, livery.package)
+    pkg = getattr(livery, "pkg_root", None) or _pkg_dir(livery, community)
     _backup(livery, targets, pkg)
     for path, (w, h), fmt in targets:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -342,7 +351,7 @@ def restore(livery, community=None):
     orig = _dir(livery, "original")
     if not os.path.isdir(orig):
         return
-    pkg = getattr(livery, "pkg_root", None) or os.path.join(community, livery.package)
+    pkg = getattr(livery, "pkg_root", None) or _pkg_dir(livery, community)
     existed = set(core.read_text(os.path.join(orig, ".existed")).splitlines())
     recorded = core.read_text(os.path.join(orig, ".targets")).splitlines()
     touched = []

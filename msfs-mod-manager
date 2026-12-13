@@ -20,7 +20,8 @@ def cli(argv):
             print(f"\n{core.pretty_aircraft(ac)}")
             for lv in sorted(items, key=lambda x: x.name.lower()):
                 tags = [t for t, on in ((core.VARIANT_LABEL.get(lv.variant, ""), lv.is_maddog and lv.variant),
-                                        ("included", lv.builtin), ("2020 format", lv.is_maddog and lv.legacy)) if on]
+                                        ("included", lv.builtin), ("2020 format", lv.is_maddog and lv.legacy),
+                                        ("2024 only", lv.only2024)) if on]
                 print(f"  {lv.name:40s} {lv.registration:10s} {lv.package}" + (f"  [{', '.join(tags)}]" if tags else ""))
         return 0
     if cmd == "install":

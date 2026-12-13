@@ -382,7 +382,6 @@ class V3Tests(unittest.TestCase):
         self.assertEqual(installers.compat_tool_name(steam), "GE-Proton10-32")
 
 
-@unittest.skipUnless(__import__("importlib").util.find_spec("gi"), "needs PyGObject")
 class ConvertTests(unittest.TestCase):
     """The general 2020 → 2024 converter, on a made-up 2024-format aircraft."""
 
@@ -633,6 +632,7 @@ class CompanionTests(unittest.TestCase):
             self.c.add("x", os.path.join(self.d, "elsewhere.exe"))
 
 
+@unittest.skipUnless(__import__("importlib").util.find_spec("gi"), "needs PyGObject")
 class PictureTests(unittest.TestCase):
     def setUp(self):
         from msfsmodmanager import pictures

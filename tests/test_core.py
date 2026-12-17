@@ -671,6 +671,59 @@ class CompanionTests(unittest.TestCase):
         with self.assertRaises(core.InstallError):
             self.c.launch_command(prog, how=("proton", "/steam/proton"))
 
+    def test_start_options(self):
+        self.assertEqual(self.c.default_args(self.cabinsim), "")
+        open(os.path.join(os.path.dirname(self.cabinsim), "LICENSE.electron.txt"), "w").close()
+        self.assertEqual(self.c.default_args(self.cabinsim), "--no-sandbox --disable-gpu")
+        self.c.add("CabinSim", self.cabinsim, "--no-sandbox")
+        self.c.set_args(1, '--disable-gpu --dir="C:\\a b"')
+        prog = self.c.read()[1]
+        self.assertEqual(prog.args, '--disable-gpu --dir="C:\\a b"')
+        cmd, _ = self.c.launch_command(prog, how=("proton", "/steam/proton"))
+        self.assertEqual(cmd[-2:], ["--disable-gpu", "--dir=C:\\a b"])
+        self.c.set_args(1, " ")
+        self.assertEqual(self.c.read()[1].args, "")
+        self.assertNotIn(b"CommandLine", rb(os.path.join(self.roaming, "exe.xml")))
+
+    def test_linux_programs(self):
+        from unittest import mock
+        from msfsmodmanager import installers
+        app = os.path.join(self.d, "Some Tool-x86_64.AppImage")
+        open(app, "w").close()
+        before = rb(os.path.join(self.roaming, "exe.xml"))
+        with mock.patch.object(core, "CONFIG_HOME", self.d), \
+             mock.patch.object(core, "SETTINGS_FILE", os.path.join(self.d, "settings.json")), \
+             mock.patch.object(installers, "sandboxed", lambda: False):
+            with self.assertRaises(core.InstallError):    # not executable
+                self.c.add_linux(app)
+            os.chmod(app, 0o755)
+            self.assertEqual(self.c.add_linux(app), "Some Tool")
+            with self.assertRaises(core.InstallError):    # twice
+                self.c.add_linux(app)
+            with self.assertRaises(core.InstallError):    # Windows program
+                self.c.add_linux(self.cabinsim)
+            (prog,) = self.c.linux_programs()
+            self.assertEqual((prog.path, prog.found, prog.linux), (app, True, True))
+            self.assertEqual(self.c.linux_command(prog), ([app], self.d))
+            with mock.patch.object(installers, "sandboxed", lambda: True):
+                cmd, _ = self.c.linux_command(prog)
+            self.assertEqual(cmd[:2], ["flatpak-spawn", "--host"])
+            self.assertNotIn("--watch-bus", cmd)
+            self.c.remove_linux(app)
+            self.assertEqual(self.c.linux_programs(), [])
+        self.assertEqual(rb(os.path.join(self.roaming, "exe.xml")), before)
+
+    def test_document_portal_path_is_resolved(self):
+        from unittest import mock
+        doc = "/run/user/1000/doc/abc123/Tool.AppImage"
+        with mock.patch.object(os, "getxattr", lambda *_: b"/home/x/Apps/Tool.AppImage"):
+            self.assertEqual(self.c.host_path(doc), "/home/x/Apps/Tool.AppImage")
+        with mock.patch.object(os, "getxattr", side_effect=OSError), \
+             mock.patch.object(self.c, "_portal_host_path", lambda _id: b""):
+            with self.assertRaises(core.InstallError):
+                self.c.host_path(doc)
+        self.assertEqual(self.c.host_path("/home/x/Tool"), "/home/x/Tool")
+
     def test_no_exe_xml_yet(self):
         os.remove(os.path.join(self.roaming, "exe.xml"))
         self.assertEqual(self.c.read(), [])

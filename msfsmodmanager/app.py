@@ -1402,6 +1402,7 @@ class Window(Adw.ApplicationWindow):
             self.programs, self.programs_error = companions.read(), ""
         except core.InstallError as e:
             self.programs, self.programs_error = [], str(e)
+        self.linux_programs = companions.linux_programs()
         entries = [{"key": "all", "label": "All add-ons", "icon": "mlm-addon-symbolic", "count": len(shown)}]
         entries += [{"key": cat, "label": cat, "count": len(by_cat[cat]),
                      "icon": self.CATEGORY_ICONS.get(cat, "mlm-package-x-generic-symbolic")}
@@ -1410,7 +1411,7 @@ class Window(Adw.ApplicationWindow):
             entries.append({"key": "Conflicts", "label": "Conflicts", "count": len(self.conflicts),
                             "icon": "mlm-dialog-warning-symbolic",
                             "tooltip": "Airports installed more than once"})
-        entries.append({"key": "Programs", "label": "Side Programs", "count": len(self.programs),
+        entries.append({"key": "Programs", "label": "Side Programs", "count": len(self.programs) + len(self.linux_programs),
                         "icon": "mlm-application-x-executable-symbolic", "header": "With the sim"})
         if self.store_items:
             entries.append({"key": "Store", "label": "MSFS Store", "count": len(self.store_items),
@@ -1460,39 +1461,56 @@ class Window(Adw.ApplicationWindow):
         self._apply_addon_filter()
 
     def _programs_group(self):
-        n = len(self.programs)
+        n = len(self.programs) + len(self.linux_programs)
         desc = ("Programs MSFS starts when it starts, such as CabinSim, CrossCheck or an aircraft's helper "
-                "app. Switch one off to keep it from starting; removing it only takes it off this list.")
+                "app. Switch one off to keep it from starting; removing it only takes it off this list. Linux "
+                "programs can be listed here too, to start with Launch.")
         if self.programs_error:
             desc = f"Couldn't read the list: {self.programs_error}"
         grp = Adw.PreferencesGroup(title="Side Programs", description=desc)
         add = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="Add a program for MSFS to start with it",
                          child=Adw.ButtonContent(icon_name="list-add-symbolic", label="Add Program…"))
         add.add_css_class("flat")
-        add.set_sensitive(not self.programs_error and companions.drive_c() is not None)
         add.connect("clicked", lambda *_: AddProgramDialog(self).present(self))
         grp.set_header_suffix(add)
         grp.category = "Programs"
         grp.rows = []
-        for i, prog in enumerate(self.programs):
-            row = Adw.ActionRow(title=GLib.markup_escape_text(prog.name), title_lines=1, subtitle_lines=1,
-                                subtitle=GLib.markup_escape_text(prog.path + (f"  {prog.args}" if prog.args else "")))
+        for i, prog in [*enumerate(self.programs), *((None, p) for p in self.linux_programs)]:
+            where = prog.path + (f"  {prog.args}" if prog.args else "")
+            if prog.linux:
+                where = f"MSFS can't start this itself: use Launch\n{prog.path}"
+            row = Adw.ActionRow(title=GLib.markup_escape_text(prog.name), title_lines=1,
+                                subtitle_lines=2 if prog.linux else 1, subtitle=GLib.markup_escape_text(where))
             icon = Gtk.Image(icon_name="mlm-application-x-executable-symbolic", pixel_size=32,
                              width_request=ROW_THUMB_W, height_request=min(ROW_THUMB_H, 63),
                              margin_top=6, margin_bottom=6)
             icon.add_css_class("dim-label")
             row.add_prefix(icon)
+            if prog.linux:
+                row.add_suffix(pill("Linux", "beta"))
             if not prog.found:
                 row.add_suffix(pill("Not found", "legacy"))
             go = Gtk.Button(valign=Gtk.Align.CENTER, sensitive=prog.found,
-                            tooltip_text=f"Start {prog.name} now, in the sim's Windows setup",
+                            tooltip_text=f"Start {prog.name} now"
+                                         + ("" if prog.linux else ", in the sim's Windows setup"),
                             child=Adw.ButtonContent(icon_name="mlm-system-run-symbolic", label="Launch"))
             go.connect("clicked", lambda b, prog=prog: self._launch_program(b, prog))
             row.add_suffix(go)
+            edit = Gtk.Button(icon_name="mlm-document-edit-symbolic", valign=Gtk.Align.CENTER,
+                              tooltip_text="Start options")
+            edit.add_css_class("flat")
             sw = Gtk.Switch(active=prog.enabled, valign=Gtk.Align.CENTER,
                             tooltip_text="Starts with MSFS" if prog.enabled else "Doesn't start with MSFS")
-            sw.connect("state-set", lambda _s, state, i=i: self._program_change(
-                lambda: companions.set_enabled(i, state)))
+            if prog.linux:      # invisible, so the buttons line up with the Windows rows
+                for w in (edit, sw):
+                    w.set_opacity(0)
+                    w.set_sensitive(False)
+                    w.set_tooltip_text(None)
+            else:
+                edit.connect("clicked", lambda *_, prog=prog, i=i: self._edit_program(i, prog))
+                sw.connect("state-set", lambda _s, state, i=i: self._program_change(
+                    lambda: companions.set_enabled(i, state)))
+            row.add_suffix(edit)
             row.add_suffix(sw)
             rm = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER,
                             tooltip_text="Take off the list (the program stays installed)")
@@ -1506,7 +1524,7 @@ class Window(Adw.ApplicationWindow):
             grp.rows.append(row)
         if not n:
             empty = Adw.ActionRow(title="None yet", subtitle="Add Program… lists the programs installed in "
-                                                             "the sim's Windows setup")
+                                                             "the sim's Windows setup, or takes a Linux one")
             empty.add_css_class("dim-label")
             grp.add(empty)
             empty.package = SimpleNamespace(title="", creator="", name="")
@@ -1514,8 +1532,15 @@ class Window(Adw.ApplicationWindow):
         self._addon_groups.append(grp)
         return grp
 
-    def _program_change(self, fn, done=None):
-        if core.sim_running():
+    def _edit_program(self, i, prog):
+        exe = companions.to_linux(prog.path)
+        ask_start_options(self, f"Start options for {prog.name}", "Save", prog.args,
+                          companions.default_args(exe) if exe else "",
+                          lambda args: self._program_change(lambda: companions.set_args(i, args),
+                                                            f"Saved the start options for {prog.name}"))
+
+    def _program_change(self, fn, done=None, sim_list=True):
+        if sim_list and core.sim_running():
             self.toast("Close MSFS first: it only reads this list when it starts")
             GLib.idle_add(self._fill_addons)
             return True
@@ -1546,8 +1571,13 @@ class Window(Adw.ApplicationWindow):
         dlg.add_response("remove", "Take Off List")
         dlg.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
         dlg.set_close_response("cancel")
-        dlg.connect("response", lambda _d, r: r == "remove" and self._program_change(
-            lambda: companions.remove(i), f"{prog.name} won't start with MSFS"))
+        if prog.linux:
+            dlg.set_body("The program itself stays where it is; you can add it back with Add Program….")
+            dlg.connect("response", lambda _d, r: r == "remove" and self._program_change(
+                lambda: companions.remove_linux(prog.path), f"Took {prog.name} off the list", False))
+        else:
+            dlg.connect("response", lambda _d, r: r == "remove" and self._program_change(
+                lambda: companions.remove(i), f"{prog.name} won't start with MSFS"))
         dlg.present(self)
 
     STORE_ICONS = {"SCENERY": "mlm-mark-location-symbolic", "AIRCRAFT": "mlm-airplane-symbolic",
@@ -2343,6 +2373,27 @@ class InstallDialogConvert(InstallDialog):
         GLib.idle_add(self._finished)
 
 
+def ask_start_options(parent, heading, ok, args, suggested, done):
+    """Ask for a Windows program's extra arguments; done(args) when confirmed."""
+    body = "Extra options passed to the program when it starts. Most programs need none."
+    if suggested:
+        body = (f"This looks like an Electron app. Under Proton these usually need {suggested}, "
+                "or no window appears.")
+    dlg = Adw.AlertDialog(heading=heading, body=body)
+    box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+    box.add_css_class("boxed-list")
+    entry = Adw.EntryRow(title="Start options (optional)", text=args, activates_default=True)
+    box.append(entry)
+    dlg.set_extra_child(box)
+    dlg.add_response("cancel", "Cancel")
+    dlg.add_response("ok", ok)
+    dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+    dlg.set_default_response("ok")
+    dlg.set_close_response("cancel")
+    dlg.connect("response", lambda _d, r: r == "ok" and done(entry.get_text()))
+    dlg.present(parent)
+
+
 class AddProgramDialog(Adw.Dialog):
     """Pick a program from the sim's Windows setup for MSFS to start with it."""
 
@@ -2352,11 +2403,24 @@ class AddProgramDialog(Adw.Dialog):
         tv = Adw.ToolbarView()
         tv.add_top_bar(Adw.HeaderBar())
         page = Adw.PreferencesPage()
+        other = Adw.PreferencesGroup(
+            description="A Linux program (such as an AppImage) can be listed too. MSFS can't start it "
+                        "itself, so you start it with Launch.")
+        for title, choose in (("Choose a Windows Program…", self._choose),
+                              ("Choose a Linux Program…", self._choose_linux)):
+            pick = Adw.ButtonRow(title=title, start_icon_name="document-open-symbolic")
+            pick.connect("activated", choose)
+            pick.set_sensitive(choose == self._choose_linux or companions.drive_c() is not None)
+            other.add(pick)
+        page.add(other)
         grp = Adw.PreferencesGroup(
             title="Installed in the sim's Windows setup",
             description="Install a program there first with Run Windows Installer…. MSFS starts the ones on "
                         "its list each time it starts.")
-        found = companions.suggestions()
+        try:
+            found = companions.suggestions()
+        except core.InstallError:       # unreadable exe.xml: Linux programs can still be added
+            found = []
         for name, path in found:
             row = Adw.ActionRow(title=GLib.markup_escape_text(name), title_lines=1, subtitle_lines=1,
                                 subtitle=GLib.markup_escape_text(companions.to_windows(path)))
@@ -2365,19 +2429,41 @@ class AddProgramDialog(Adw.Dialog):
             row.add_suffix(b)
             grp.add(row)
         if not found:
-            grp.add(Adw.ActionRow(title="No programs found", subtitle="Use Choose a Program… below"))
+            grp.add(Adw.ActionRow(title="No programs found", subtitle="Use Choose a Windows Program… above"))
         page.add(grp)
-        other = Adw.PreferencesGroup()
-        pick = Adw.ButtonRow(title="Choose a Program…", start_icon_name="document-open-symbolic")
-        pick.connect("activated", self._choose)
-        other.add(pick)
-        page.add(other)
         tv.set_content(page)
         self.set_child(tv)
 
     def _add(self, name, path):
-        if self.win._program_change(lambda: companions.add(name, path), f"{name} will start with MSFS") is False:
-            self.close()
+        suggested = companions.default_args(path)
+
+        def add(args):
+            if self.win._program_change(lambda: companions.add(name, path, args),
+                                        f"{name} will start with MSFS") is False:
+                self.close()
+
+        ask_start_options(self, f"Add {name}?", "Add", suggested, suggested, add)
+
+    def _choose_linux(self, *_):
+        dlg = Gtk.FileDialog(title="Choose a Linux program", modal=True)
+        downloads = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+        if downloads:
+            dlg.set_initial_folder(Gio.File.new_for_path(downloads))
+
+        def done(d, res):
+            try:
+                path = d.open_finish(res).get_path()
+            except GLib.Error:
+                return
+            if not path:
+                return
+            added = []
+            self.win._program_change(lambda: added.append(companions.add_linux(path)), sim_list=False)
+            if added:
+                self.win.toast(f"Added {added[0]}: start it with Launch")
+                self.close()
+
+        dlg.open(self.win, None, done)
 
     def _choose(self, *_):
         dlg = Gtk.FileDialog(title="Choose a program in the sim's Windows setup", modal=True)
@@ -2886,6 +2972,11 @@ class App(Adw.Application):
                     break
         if os.environ.get("MLM_ADD_PROGRAM"):  # screenshot testing
             AddProgramDialog(win).present(win)
+        if os.environ.get("MLM_PROGRAM_OPTIONS"):  # screenshot testing: start options for an .exe
+            exe = os.environ["MLM_PROGRAM_OPTIONS"]
+            suggested = companions.default_args(exe)
+            ask_start_options(win, f"Add {os.path.splitext(os.path.basename(exe))[0]}?", "Add",
+                              suggested, suggested, lambda _args: None)
         if os.environ.get("MLM_RENAME"):  # screenshot testing: rename dialog for a package
             win.rename(names.for_package(next(p for p in win.packages if p.name == os.environ["MLM_RENAME"])))
         if os.environ.get("MLM_JUMP"):  # screenshot testing: jump from Storage to a package

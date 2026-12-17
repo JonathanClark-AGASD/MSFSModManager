@@ -3,12 +3,14 @@ aircraft's helper app.
 
 MSFS reads exe.xml in its own settings folder (next to Packages) when it starts, and launches
 every <Launch.Addon> that isn't disabled, inside its Proton prefix. Paths are Windows paths in
-that prefix (C:\\users\\steamuser\\…). The app only edits the list: it never runs these itself.
-Before its first change it keeps a copy of the sim's exe.xml in the app's data folder.
+that prefix (C:\\users\\steamuser\\…). The app edits the list, and runs a program only when Launch is
+pressed. Before its first change it keeps a copy of the sim's exe.xml in the app's data folder.
+
+Linux programs (an AppImage, say) can't go in exe.xml, so they are kept in the app's own
+settings and only ever started with Launch.
 """
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
@@ -31,6 +33,7 @@ class Program:
     disabled: bool
     args: str = ""
     found: bool = True   # the .exe is in the prefix
+    linux = False
 
     @property
     def enabled(self):
@@ -82,6 +85,101 @@ def to_windows(path, community=None):
 def _text(el, tag, default=""):
     child = el.find(tag)
     return (child.text or "").strip() if child is not None and child.text else default
+
+
+ELECTRON_ARGS = "--no-sandbox --disable-gpu"
+
+
+def default_args(linux_path):
+    """Start options a Windows program is known to need under Proton: Electron apps (their
+    folder has LICENSE.electron.txt) usually open no window without these."""
+    electron = os.path.isfile(os.path.join(os.path.dirname(linux_path), "LICENSE.electron.txt"))
+    return ELECTRON_ARGS if electron else ""
+
+
+@dataclass
+class LinuxProgram:
+    name: str
+    path: str
+    found: bool = True
+    args = ""
+    linux = True
+    enabled = True
+
+
+DOC_PATH = re.compile(r"^/run/(?:user/\d+|flatpak)/doc/([^/]+)/")
+
+
+def host_path(path):
+    """The real path of a file picked in the sandbox's file chooser. For folders the Flatpak has
+    no permission for, the chooser returns a stand-in under /run/user/…/doc/ that mustn't be kept."""
+    m = DOC_PATH.match(path)
+    if not m:
+        return path
+    try:
+        real = os.getxattr(path, "user.document-portal.host-path")
+    except OSError:
+        real = _portal_host_path(m.group(1))
+    real = os.fsdecode(real or b"").rstrip("\0")
+    if not real or DOC_PATH.match(real):
+        raise core.InstallError("the program's real location couldn't be found; "
+                                "put it in your Downloads folder and choose it there")
+    return real
+
+
+def _portal_host_path(doc_id):
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        out = bus.call_sync("org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents",
+                            "org.freedesktop.portal.Documents", "GetHostPaths",
+                            GLib.Variant("(as)", ([doc_id],)), None, Gio.DBusCallFlags.NONE, 5000, None)
+        return bytes(out.unpack()[0].get(doc_id, b""))
+    except Exception:  # no PyGObject, or a portal too old for GetHostPaths
+        return b""
+
+
+def _host_test(flag, path):
+    """`test -f/-x path` on the real system: the sandbox can't see most of it."""
+    from . import installers
+    if not installers.sandboxed():
+        return os.path.isfile(path) and (flag != "-x" or os.access(path, os.X_OK))
+    try:
+        return all(subprocess.run(installers.host_cmd(["test", f, path]), capture_output=True,
+                                  timeout=10).returncode == 0 for f in {"-f", flag})
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _linux_entries():
+    got = core.load_settings().get("linux_programs")
+    return [e for e in got if isinstance(e, dict) and e.get("path")] if isinstance(got, list) else []
+
+
+def linux_programs():
+    return [LinuxProgram(e.get("name") or os.path.basename(e["path"]), e["path"], _host_test("-f", e["path"]))
+            for e in _linux_entries()]
+
+
+def add_linux(path, name=""):
+    path = os.path.abspath(host_path(path))
+    if path.lower().endswith(".exe"):
+        raise core.InstallError("that's a Windows program: use Choose a Windows Program…")
+    if not _host_test("-x", path):
+        raise core.InstallError("that file isn't a program. Allow it to run as a program in its "
+                                "file properties, then add it again")
+    entries = _linux_entries()
+    if any(e["path"] == path for e in entries):
+        raise core.InstallError("that program is already in the list")
+    if not name.strip():
+        name = re.sub(r"[-_.](x86_64|amd64)$", "",
+                      re.sub(r"\.appimage$", "", os.path.basename(path), flags=re.I), flags=re.I)
+    core.save_settings(linux_programs=entries + [{"name": name.strip(), "path": path}])
+    return name.strip()
+
+
+def remove_linux(path):
+    core.save_settings(linux_programs=[e for e in _linux_entries() if e["path"] != path] or None)
 
 
 def read(community=None):
@@ -159,6 +257,19 @@ def remove(index, community=None):
     _save(root, community)
 
 
+def set_args(index, args, community=None):
+    root = _load(community)
+    a = _addons(root)[index]
+    el = a.find("CommandLine")
+    if args.strip():
+        if el is None:
+            el = ET.SubElement(a, "CommandLine")
+        el.text = args.strip()
+    elif el is not None:
+        a.remove(el)
+    _save(root, community)
+
+
 def add(name, linux_path, args="", community=None):
     win = to_windows(linux_path, community)
     if not win.lower().endswith(".exe"):
@@ -224,12 +335,26 @@ def launch_command(prog, community=None, how=None):
     # --watch-bus would end the program when the app closes; a side program should outlive it
     cmd = [a for a in installers.command(exe, prefix, how) if a != "--watch-bus"]
     if prog.args:
-        cmd += shlex.split(prog.args, posix=False)
+        # split like Windows: spaces separate, quotes group, backslashes are plain characters
+        cmd += [a.replace('"', "") for a in re.findall(r'(?:[^\s"]|"[^"]*"?)+', prog.args)]
     return cmd, os.path.dirname(exe)
+
+
+def linux_command(prog):
+    """The command that starts a Linux program on the real system, so that it outlives the app."""
+    from . import installers
+    folder = os.path.dirname(prog.path)
+    cmd = [a for a in installers.host_cmd([prog.path], cwd=folder) if a != "--watch-bus"]
+    return cmd, folder if not installers.sandboxed() else None
 
 
 def launch(prog, community=None):
     """Start a side program now, without waiting for it. MSFS can be running or not."""
-    cmd, cwd = launch_command(prog, community)
+    if prog.linux:
+        if not _host_test("-x", prog.path):
+            raise core.InstallError(f"{prog.path} wasn't found, or isn't allowed to run as a program")
+        cmd, cwd = linux_command(prog)
+    else:
+        cmd, cwd = launch_command(prog, community)
     return subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True)

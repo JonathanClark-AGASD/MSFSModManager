@@ -49,7 +49,8 @@ Every tab has a side menu on the left for what it lists.
 - **Side Programs** (Add-ons tab): the Windows programs MSFS starts with it (its `exe.xml`), such as
   CabinSim, CrossCheck or an aircraft's helper app. Switch one off, take it off the list, or
   **Add Program…** from the ones installed in the sim's Windows setup. **Launch** starts one right
-  away in the sim's Windows setup, whether MSFS is running or not. The app keeps a copy of the
+  away in the sim's Windows setup, whether MSFS is running or not. Windows programs can have start
+  options, and Linux programs (such as AppImages) can be listed to start with **Launch**. The app keeps a copy of the
   sim's original `exe.xml` in its data folder.
 - **Rename:** the pencil button on a livery or add-on changes its name, here and in the sim (the
   livery picker, or the Content Manager). **Restore Original Name** puts it back. An update of the

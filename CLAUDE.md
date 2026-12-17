@@ -85,7 +85,7 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
-  `MLM_PREFS=1`, `MLM_ADD_PROGRAM=1`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,
+  `MLM_PREFS=1`, `MLM_ADD_PROGRAM=1`, `MLM_PROGRAM_OPTIONS=<exe path>`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,
   `MLM_ADDON_FILTER=Conflicts` (duplicate airports), `MLM_KEEP=<package or Store id>` (Keep This
   One on a conflict: it switches add-ons off, so scratch sims only).
 - Popovers (menus) don't show in screenshots. Look at every shot before calling UI work done.

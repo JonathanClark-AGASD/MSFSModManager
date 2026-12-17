@@ -165,7 +165,9 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
 - Otherwise, start them yourself after the sim is running:
   `protontricks-launch --appid 2537590 "<path to the program>.exe"`.
 - MSFS 24 Mod Manager shows that list under **Add-ons → Side Programs**: switch programs on or
-  off, add one, or **Launch** it right away.
+  off, add one, set its start options, or **Launch** it right away. Electron apps (Navigraph Hub)
+  usually need `--no-sandbox --disable-gpu` under Proton. A Linux program such as an AppImage can be
+  listed too, but MSFS can't start it, so use **Launch**.
 
 ## 4. Switching off and removing
 

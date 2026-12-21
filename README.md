@@ -46,11 +46,14 @@ Every tab has a side menu on the left for what it lists.
   aircraft isn't installed or is switched off, empty or stray folders, and the app's own leftover
   work files. **Move Up**, **Rebuild**, **Switch On**, **Remove** or **Clean Up** fixes each one
   while the sim is closed, with **Undo** for most.
+- **Launch MSFS** (top bar): starts the sim through Steam, optionally after switching to a profile
+  from its menu, then starts the Linux side programs switched to start with it.
 - **Side Programs** (Add-ons tab): the Windows programs MSFS starts with it (its `exe.xml`), such as
   CabinSim, CrossCheck or an aircraft's helper app. Switch one off, take it off the list, or
   **Add Program…** from the ones installed in the sim's Windows setup. **Launch** starts one right
   away in the sim's Windows setup, whether MSFS is running or not. Windows programs can have start
-  options, and Linux programs (such as AppImages) can be listed to start with **Launch**. The app keeps a copy of the
+  options, and Linux programs (such as AppImages) can be listed too, to start with **Launch** or, with
+  their switch on, with the sim. The app keeps a copy of the
   sim's original `exe.xml` in its data folder.
 - **Rename:** the pencil button on a livery or add-on changes its name, here and in the sim (the
   livery picker, or the Content Manager). **Restore Original Name** puts it back. An update of the

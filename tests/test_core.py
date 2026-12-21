@@ -608,6 +608,99 @@ class NameTests(unittest.TestCase):
         self.assertIsNone(self.names.for_package(p).original)
 
 
+class LaunchTests(unittest.TestCase):
+    """Launch MSFS, with synthetic settings; Steam and the programs are never really started."""
+
+    def setUp(self):
+        from unittest import mock
+        from msfsmodmanager import companions, installers, launcher
+        self.c, self.l, self.mock = companions, launcher, mock
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.running, self.busy, self.started = False, set(), []
+        for obj, name, new in (
+                (core, "CONFIG_HOME", tmp.name), (core, "SETTINGS_FILE", os.path.join(tmp.name, "s.json")),
+                (core, "sim_running", lambda: self.running), (installers, "sandboxed", lambda: False),
+                (companions, "_host_test", lambda *_: True),
+                (companions, "is_running", lambda p: p.name in self.busy),
+                (companions, "launch", lambda p: self.started.append(p.name))):
+            patch = mock.patch.object(obj, name, new)
+            patch.start()
+            self.addCleanup(patch.stop)
+        core.save_settings(linux_programs=[{"name": n, "path": f"/apps/{n}"} for n in ("Off", "On", "Open")])
+        companions.set_with_msfs("/apps/On", True)
+        companions.set_with_msfs("/apps/Open", True)
+        self.proc = mock.Mock(**{"poll.return_value": None})
+
+    def test_off_by_default(self):
+        self.assertEqual([p.with_msfs for p in self.c.linux_programs()], [False, True, True])
+        self.c.set_with_msfs("/apps/On", False)
+        self.assertEqual([p.with_msfs for p in self.c.linux_programs()], [False, False, True])
+
+    def test_switched_on_programs_start_once_the_sim_runs(self):
+        self.busy = {"Open"}
+        launch = self.l.Launch(self.proc)
+        self.assertEqual(launch.tick(), ("waiting", [], []))
+        self.assertEqual(self.started, [])
+        self.running = True
+        self.assertEqual(launch.tick(), ("running", ["On"], []))
+        self.assertEqual(self.started, ["On"])      # not the running one, nothing from exe.xml
+
+    def test_program_that_fails_is_reported(self):
+        def fail(p):
+            raise OSError("gone")
+        with self.mock.patch.object(self.c, "launch", fail):
+            self.running = True
+            self.assertEqual(self.l.Launch(self.proc).tick(), ("running", [], ["On: gone", "Open: gone"]))
+
+    def test_timeout_and_failed_link(self):
+        now = [0]
+        launch = self.l.Launch(self.proc, timeout=60, clock=lambda: now[0])
+        now[0] = 61
+        self.assertEqual(launch.tick()[0], "timeout")
+        self.proc.poll.return_value = 3
+        self.assertEqual(self.l.Launch(self.proc).tick()[0], "failed")
+        self.assertEqual(self.started, [])
+
+    def test_profile_is_applied_first_and_failure_stops_the_launch(self):
+        order = []
+        with self.mock.patch.object(self.l, "open_steam", lambda: order.append("steam") or self.proc), \
+             self.mock.patch.object(core, "apply_profile", lambda *_: order.append("profile") or (1, [])):
+            self.assertEqual(self.l.begin("p")[1], (1, []))
+        self.assertEqual(order, ["profile", "steam"])
+        with self.mock.patch.object(self.l, "open_steam") as steam:
+            with self.assertRaises(core.InstallError):      # no such profile
+                self.l.begin("nope")
+            self.running = True
+            with self.assertRaises(core.InstallError):      # already running
+                self.l.begin()
+            steam.assert_not_called()
+
+    def test_steam_command(self):
+        self.assertEqual(self.l.steam_command(), ["xdg-open", "steam://rungameid/2537590"])
+        from msfsmodmanager import installers
+        with self.mock.patch.object(installers, "sandboxed", lambda: True):
+            cmd = self.l.steam_command()
+        self.assertEqual(cmd[:2], ["flatpak-spawn", "--host"])
+        self.assertNotIn("--watch-bus", cmd)
+
+
+class RunningProgramTests(unittest.TestCase):
+    def test_is_running_matches_the_program_not_files_that_mention_it(self):
+        import re
+        from unittest import mock
+        from msfsmodmanager import companions, installers
+        prog = companions.LinuxProgram("T", "/a b/Tool (1).AppImage")
+        with mock.patch.object(installers, "sandboxed", lambda: False), \
+             mock.patch.object(companions.subprocess, "run") as run:
+            run.return_value.returncode = 1
+            self.assertFalse(companions.is_running(prog))
+        pattern = run.call_args[0][0][-1].replace("[^ ]", r"[^ ]")
+        for line, hit in (("/a b/Tool (1).AppImage", True), ("/a b/Tool (1).AppImage --x", True),
+                          ("/bin/bash /a b/Tool (1).AppImage", True), ("vim /a b/Tool (1).AppImage", False)):
+            self.assertEqual(bool(re.search(pattern, line)), hit, line)
+
+
 class CompanionTests(unittest.TestCase):
     EXE_XML = ('<?xml version="1.0" encoding="Windows-1252"?>\r\n<SimBase.Document Type="SimConnect" version="1,0">'
                '<Descr>SimConnect</Descr><Filename>SimConnect.xml</Filename><Disabled>False</Disabled>'

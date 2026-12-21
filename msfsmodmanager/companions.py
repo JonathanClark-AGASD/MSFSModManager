@@ -7,7 +7,8 @@ that prefix (C:\\users\\steamuser\\…). The app edits the list, and runs a prog
 pressed. Before its first change it keeps a copy of the sim's exe.xml in the app's data folder.
 
 Linux programs (an AppImage, say) can't go in exe.xml, so they are kept in the app's own
-settings and only ever started with Launch.
+settings. They start with Launch, or with the sim when it is started with Launch MSFS and the
+program is switched to start with it.
 """
 import os
 import re
@@ -102,6 +103,7 @@ class LinuxProgram:
     name: str
     path: str
     found: bool = True
+    with_msfs: bool = False
     args = ""
     linux = True
     enabled = True
@@ -157,7 +159,8 @@ def _linux_entries():
 
 
 def linux_programs():
-    return [LinuxProgram(e.get("name") or os.path.basename(e["path"]), e["path"], _host_test("-f", e["path"]))
+    return [LinuxProgram(e.get("name") or os.path.basename(e["path"]), e["path"], _host_test("-f", e["path"]),
+                         e.get("with_msfs") is True)
             for e in _linux_entries()]
 
 
@@ -180,6 +183,24 @@ def add_linux(path, name=""):
 
 def remove_linux(path):
     core.save_settings(linux_programs=[e for e in _linux_entries() if e["path"] != path] or None)
+
+
+def set_with_msfs(path, on):
+    core.save_settings(linux_programs=[dict(e, with_msfs=bool(on)) if e["path"] == path else e
+                                       for e in _linux_entries()])
+
+
+def is_running(prog):
+    """True if a Linux program is running on the real system, run directly or by a shell or
+    Python (an AppImage keeps a process under its own path)."""
+    from . import installers
+    path = re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", prog.path)
+    pattern = rf"^([^ ]*(sh|python[0-9.]*) )?{path}( |$)"
+    try:
+        return subprocess.run(installers.host_cmd(["pgrep", "-f", "--", pattern]),
+                              capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def read(community=None):

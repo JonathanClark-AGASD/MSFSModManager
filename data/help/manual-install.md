@@ -167,7 +167,8 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
 - MSFS 24 Mod Manager shows that list under **Add-ons → Side Programs**: switch programs on or
   off, add one, set its start options, or **Launch** it right away. Electron apps (Navigraph Hub)
   usually need `--no-sandbox --disable-gpu` under Proton. A Linux program such as an AppImage can be
-  listed too, but MSFS can't start it, so use **Launch**.
+  listed too. MSFS can't start it, so use **Launch**, or switch it on and start the sim with
+  **Launch MSFS** in the top bar (its menu starts with a profile). Keep the app open until the sim runs.
 
 ## 4. Switching off and removing
 

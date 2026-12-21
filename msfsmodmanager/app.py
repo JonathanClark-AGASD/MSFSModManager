@@ -16,7 +16,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 
 from . import __version__, aircraft, core, installers, storage  # noqa: E402
 from . import help as helpdoc  # noqa: E402
-from . import airports, companions, convert, names, store  # noqa: E402
+from . import airports, companions, convert, launcher, names, store  # noqa: E402
 from dataclasses import replace as dc_replace  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
@@ -91,6 +91,7 @@ CSS = b"""
 .help-page { padding: 6px 4px 24px 4px; }
 .help-code { font-family: monospace; padding: 10px 12px; }
 .help-sub { padding-left: 18px; }
+row.program-off .title, row.program-off .subtitle { opacity: 0.55; }
 """
 
 
@@ -330,6 +331,17 @@ class Window(Adw.ApplicationWindow):
         add.connect("clicked", self.on_add)
         hb.pack_start(add)
         self.install_button = add
+        self.launching = None       # a launcher.Launch while the sim is starting
+        self.play_menu = Gio.Menu()
+        self.play_button = Adw.SplitButton(menu_model=self.play_menu,
+                                           dropdown_tooltip="Start MSFS with an add-on profile")
+        self.play_content = Adw.ButtonContent(icon_name="media-playback-start-symbolic", label="Launch MSFS")
+        self.play_button.set_child(self.play_content)
+        self.play_button.connect("clicked", lambda *_: self.launch_sim())
+        hb.pack_start(self.play_button)
+        act = Gio.SimpleAction.new("launch-profile", GLib.VariantType.new("s"))
+        act.connect("activate", lambda _a, v: self.launch_sim(v.get_string()))
+        self.add_action(act)
         menu = Gio.Menu()
         menu.append("Refresh", "win.refresh")
         menu.append("Preferences", "win.preferences")
@@ -671,7 +683,68 @@ class Window(Adw.ApplicationWindow):
                     if not c.target.profile:     # list it with the aircraft it's for
                         lv.aircraft = c.target.folder
 
+    def _update_play(self, running=None):
+        if self.launching:
+            label, tip, ready = "Starting MSFS…", "Waiting for the sim to start", False
+        elif core.sim_running() if running is None else running:
+            label, tip, ready = "MSFS Is Running", "Microsoft Flight Simulator 2024 is running", False
+        else:
+            label, tip, ready = ("Launch MSFS", "Start Microsoft Flight Simulator 2024 through Steam, with "
+                                                "the Linux side programs switched on in Side Programs", True)
+        self.play_content.set_label(label)
+        self.play_button.set_tooltip_text(tip)
+        self.play_button.set_sensitive(ready)
+
+    def launch_sim(self, profile=None):
+        if self.launching:
+            return
+        try:
+            self.launching, result = launcher.begin(profile)
+        except (core.InstallError, OSError) as e:
+            self.toast(f"MSFS wasn't started: {e}")
+            if profile:
+                self.refresh()      # part of the profile may have been applied
+            else:
+                self._update_play()
+            return
+        self.toast((self._profile_message(profile, *result) + ". " if result else "") + "Starting MSFS…")
+        if profile:
+            self.refresh()
+        self._update_play()
+        GLib.timeout_add_seconds(3, self._poll_launch)
+
+    def _poll_launch(self):
+        launch = self.launching
+
+        def work():
+            try:
+                got = launch.tick()
+            except Exception as e:      # never leave the button stuck on Starting
+                traceback.print_exc()
+                got = "error", [], [str(e)]
+            GLib.idle_add(self._launch_ticked, *got)
+        threading.Thread(target=work, daemon=True).start()
+        return False
+
+    def _launch_ticked(self, state, started, failed):
+        if state == "waiting":
+            GLib.timeout_add_seconds(3, self._poll_launch)
+            return False
+        self.launching = None
+        if state == "failed":
+            self.toast("Couldn't open Steam to start MSFS")
+        elif state == "timeout":
+            self.toast(f"MSFS didn't start within {launcher.TIMEOUT // 60} minutes, "
+                       "so no side programs were started")
+        elif failed:
+            self.toast(f"Couldn't start {'; '.join(failed)}")
+        elif started:
+            self.toast(f"Started {', '.join(started)}")
+        self._update_play(True if state == "running" else None)
+        return False
+
     def _update_banner(self):
+        self._update_play()
         legacy = [lv for lv in self.liveries if lv.path in getattr(self, "convertible", {})]
         self._legacy = legacy
         if legacy:
@@ -1464,7 +1537,7 @@ class Window(Adw.ApplicationWindow):
         n = len(self.programs) + len(self.linux_programs)
         desc = ("Programs MSFS starts when it starts, such as CabinSim, CrossCheck or an aircraft's helper "
                 "app. Switch one off to keep it from starting; removing it only takes it off this list. Linux "
-                "programs can be listed here too, to start with Launch.")
+                "programs can be listed here too: switched on, they start when you use Launch MSFS.")
         if self.programs_error:
             desc = f"Couldn't read the list: {self.programs_error}"
         grp = Adw.PreferencesGroup(title="Side Programs", description=desc)
@@ -1478,7 +1551,8 @@ class Window(Adw.ApplicationWindow):
         for i, prog in [*enumerate(self.programs), *((None, p) for p in self.linux_programs)]:
             where = prog.path + (f"  {prog.args}" if prog.args else "")
             if prog.linux:
-                where = f"MSFS can't start this itself: use Launch\n{prog.path}"
+                where = ("Starts with MSFS when you use Launch MSFS" if prog.with_msfs
+                         else "MSFS can't start this itself") + f"\n{prog.path}"
             row = Adw.ActionRow(title=GLib.markup_escape_text(prog.name), title_lines=1,
                                 subtitle_lines=2 if prog.linux else 1, subtitle=GLib.markup_escape_text(where))
             icon = Gtk.Image(icon_name="mlm-application-x-executable-symbolic", pixel_size=32,
@@ -1499,13 +1573,17 @@ class Window(Adw.ApplicationWindow):
             edit = Gtk.Button(icon_name="mlm-document-edit-symbolic", valign=Gtk.Align.CENTER,
                               tooltip_text="Start options")
             edit.add_css_class("flat")
-            sw = Gtk.Switch(active=prog.enabled, valign=Gtk.Align.CENTER,
-                            tooltip_text="Starts with MSFS" if prog.enabled else "Doesn't start with MSFS")
-            if prog.linux:      # invisible, so the buttons line up with the Windows rows
-                for w in (edit, sw):
-                    w.set_opacity(0)
-                    w.set_sensitive(False)
-                    w.set_tooltip_text(None)
+            on = prog.with_msfs if prog.linux else prog.enabled
+            tip = "Starts with MSFS" if on else "Doesn't start with MSFS"
+            if prog.linux:
+                tip = "Start with MSFS (when you use Launch MSFS)"
+            sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER, tooltip_text=tip)
+            if prog.linux:      # no start options: invisible, so the buttons line up
+                edit.set_opacity(0)
+                edit.set_sensitive(False)
+                edit.set_tooltip_text(None)
+                sw.connect("state-set", lambda _s, state, prog=prog: self._program_change(
+                    lambda: companions.set_with_msfs(prog.path, state), sim_list=False))
             else:
                 edit.connect("clicked", lambda *_, prog=prog, i=i: self._edit_program(i, prog))
                 sw.connect("state-set", lambda _s, state, i=i: self._program_change(
@@ -1518,8 +1596,9 @@ class Window(Adw.ApplicationWindow):
             rm.connect("clicked", lambda *_, prog=prog, i=i: self._confirm_remove_program(i, prog))
             row.add_suffix(rm)
             row.package = SimpleNamespace(title=prog.name, creator="", name=prog.path)
-            if not prog.enabled:
-                row.add_css_class("dim-label")
+            if not prog.enabled:       # dim the icon and text only: the buttons still work
+                row.add_css_class("program-off")
+                icon.set_opacity(0.55)
             grp.add(row)
             grp.rows.append(row)
         if not n:
@@ -2038,6 +2117,8 @@ class Window(Adw.ApplicationWindow):
     def _watch_sim(self):
         if not getattr(self, "_legacy", None):
             self._update_banner()
+        else:
+            self._update_play()
         return True
 
     # ---------------- profiles
@@ -2061,6 +2142,15 @@ class Window(Adw.ApplicationWindow):
                 dels.append_item(item)
             menu.append_submenu("Delete Profile", dels)
         self.profile_btn.set_menu_model(menu)
+        self.play_menu.remove_all()
+        sec = Gio.Menu()
+        for n in names:
+            item = Gio.MenuItem.new(n, None)
+            item.set_action_and_target_value("win.launch-profile", GLib.Variant.new_string(n))
+            sec.append_item(item)
+        if not names:       # an item without an action shows greyed out
+            sec.append("No profiles yet (Add-ons → Profiles)", "win.no-profile")
+        self.play_menu.append_section("Start with profile", sec)
 
     def save_profile(self):
         dlg = Adw.AlertDialog(heading="Save profile",
@@ -2091,13 +2181,15 @@ class Window(Adw.ApplicationWindow):
             self.toast(f"Couldn't switch profile: {e}")
             self.refresh()
             return
-        msg = f"Switched to “{name}”: {changed} add-on{'s' if changed != 1 else ''} changed"
-        if missing:
-            msg += f", {len(missing)} no longer installed"
+        msg = self._profile_message(name, changed, missing)
         if core.sim_running():
             msg += ". Restart MSFS to apply"
         self.toast(msg)
         self.refresh()
+
+    def _profile_message(self, name, changed, missing):
+        msg = f"Switched to “{name}”: {changed} add-on{'s' if changed != 1 else ''} changed"
+        return msg + (f", {len(missing)} no longer installed" if missing else "")
 
     def delete_profile(self, name):
         core.delete_profile(name)

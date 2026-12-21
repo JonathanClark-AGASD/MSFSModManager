@@ -61,6 +61,21 @@
     <category>Simulation</category>
   </categories>
   <releases>
+    <release version="0.5.0" date="2026-12-21" type="stable">
+      <description>
+        <p>Early build. New in this version:</p>
+        <ul>
+          <li>Launch MSFS from the app, optionally with an add-on profile</li>
+          <li>Side Programs: Linux programs that can start along with the sim, and start options for Windows programs</li>
+          <li>Back up and restore your settings, profiles, renames, pictures and side programs</li>
+          <li>Health Check: finds and fixes the usual reasons an add-on doesn't show up</li>
+          <li>Warns when two add-ons provide the same airport</li>
+          <li>Add-ons in the Community2024 folder are shown and managed too</li>
+          <li>Fixed: programs started from the Flatpak version couldn't open a window</li>
+          <li>Fixed: the check for a livery with the same registration never ran while installing</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-13" type="stable">
       <description>
         <p>Early build. New in this version:</p>

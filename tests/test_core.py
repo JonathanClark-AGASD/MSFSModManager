@@ -1307,6 +1307,25 @@ class AirportTests(unittest.TestCase):
         self.assertEqual(conflicts[1].name, "Pittsburgh Intl")
 
 
+class HostCommandTests(unittest.TestCase):
+    def test_flatpak_host_programs_get_the_desktop_environment(self):
+        import subprocess
+        from unittest import mock
+        from msfsmodmanager import installers
+        with mock.patch.object(installers, "sandboxed", return_value=True):
+            cmd = installers.host_cmd(["sh", "-c", 'echo "$DISPLAY|$XAUTHORITY|$SECRET|$1"', "x", "a b; $HOME"])
+        self.assertEqual(cmd[:3], ["flatpak-spawn", "--host", "--watch-bus"])
+        with tempfile.TemporaryDirectory() as d:
+            fake = os.path.join(d, "systemctl")
+            with open(fake, "w") as fh:
+                fh.write("#!/bin/sh\necho DISPLAY=:0\necho XAUTHORITY=/run/x_1\necho SECRET=no\n")
+            os.chmod(fake, 0o755)
+            env = {"PATH": d + ":/usr/bin:/bin"}
+            run = lambda e: subprocess.run(cmd[4:], env=e, capture_output=True, text=True).stdout.strip()
+            self.assertEqual(run(env), ":0|/run/x_1||a b; $HOME")
+            self.assertEqual(run({**env, "DISPLAY": ":5"}), ":5|/run/x_1||a b; $HOME")   # kept if set
+
+
 class HelpTests(unittest.TestCase):
     def test_inline_markdown(self):
         from msfsmodmanager import help as helpdoc

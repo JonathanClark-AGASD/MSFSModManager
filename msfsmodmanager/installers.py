@@ -21,12 +21,26 @@ def sandboxed():
     return os.path.exists("/.flatpak-info")
 
 
+# Programs started through flatpak-spawn --host may get no DISPLAY and so on, and then can't open a
+# window (or, for xdg-open, find the desktop). Take those from the user's systemd session, which
+# the desktop fills in at login; anything already set, and systems without systemd, are left alone.
+DESKTOP_ENV = """
+for v in $(systemctl --user show-environment 2>/dev/null | grep -E \
+  '^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_CURRENT_DESKTOP|XDG_SESSION_TYPE|DESKTOP_SESSION|KDE_FULL_SESSION|KDE_SESSION_VERSION)=[A-Za-z0-9_./:@+-]*$'); do
+  n=${v%%=*}
+  eval "[ -n \\"\\${$n}\\" ]" || export "$v"
+done
+exec "$@"
+"""
+
+
 def host_cmd(argv, cwd=None):
     """argv as run on the real system (through flatpak-spawn when inside the Flatpak). The host
     can't see the sandbox's own folders, so it always gets a real working folder."""
     if sandboxed():
         return ["flatpak-spawn", "--host", "--watch-bus",
-                f"--directory={cwd or os.path.expanduser('~')}"] + argv
+                f"--directory={cwd or os.path.expanduser('~')}",
+                "sh", "-c", DESKTOP_ENV, "sh"] + argv
     return argv
 
 

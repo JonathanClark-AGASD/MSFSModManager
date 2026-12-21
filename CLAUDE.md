@@ -108,7 +108,8 @@ distrobox-host-exec sh -c "cd ~/git/msfs-mod-manager && flatpak run --env=FLATPA
   `flatpak install --user -y msfs-mod-manager-local $ID//local`, `flatpak make-current --user $ID local`.
   Later: `flatpak update --user -y $ID//local`. The manifest must live under `$HOME`.
 - `flatpak ps` shows whether the app is open; tell the user to restart it after an update.
-- After a release: `flatpak update --user -y $ID//stable`, `flatpak make-current --user $ID stable`,
+- After a release: `flatpak update --user --appstream` first (`remote-info` shows the old version
+  until then), then `flatpak update --user -y $ID//stable`, `flatpak make-current --user $ID stable`,
   uninstall `$ID//local`, `flatpak remote-delete --user msfs-mod-manager-local`. Then refresh the
   Desktop shortcut (`~/Desktop/$ID.desktop` is a copy of the exported .desktop file and hard-codes
   the branch): copy it again from `~/.local/share/flatpak/exports/share/applications/`.
@@ -117,7 +118,7 @@ distrobox-host-exec sh -c "cd ~/git/msfs-mod-manager && flatpak run --env=FLATPA
 
 1. Bump `msfsmodmanager/__init__.py`, add a `<release>` to the metainfo (validate it), update the
    README example tag. Run both test setups (with and without gi). Commit.
-2. Push main, then an annotated tag `vX.Y.Z`, then `gh release create vX.Y.Z --prerelease
+2. Push main, wait for the Tests workflow to pass on it, then an annotated tag `vX.Y.Z`, then `gh release create vX.Y.Z --prerelease
    --title "vX.Y.Z — early build" --notes-file <notes>` (same structure as earlier releases: New,
    Install / update, new permissions if any, How it was made).
 3. `.github/workflows/release.yml` tests, builds and signs the Flatpak, deploys the update channel

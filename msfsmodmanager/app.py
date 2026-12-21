@@ -16,7 +16,8 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 
 from . import __version__, aircraft, core, installers, storage  # noqa: E402
 from . import help as helpdoc  # noqa: E402
-from . import airports, companions, convert, launcher, names, store  # noqa: E402
+from . import airports, backup, companions, convert, launcher, names, store  # noqa: E402
+from .backup_dialogs import BackupDialog, RestoreDialog  # noqa: E402
 from dataclasses import replace as dc_replace  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
@@ -351,6 +352,8 @@ class Window(Adw.ApplicationWindow):
         menu.append_submenu("Picture Size", sizes)
         menu.append("Run Windows Installer…", "win.run-installer")
         menu.append("Open Community Folder", "win.open-community")
+        menu.append("Back Up…", "win.back-up")
+        menu.append("Restore…", "win.restore")
         menu.append("Help", "win.help")
         menu.append("About MSFS 24 Mod Manager", "win.about")
         hb.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu"))
@@ -399,6 +402,8 @@ class Window(Adw.ApplicationWindow):
                          ("about", self.on_about),
                          ("help", lambda *_: HelpDialog(self).present(self)),
                          ("preferences", lambda *_: self.show_preferences()),
+                         ("back-up", lambda *_: BackupDialog(self).present(self)),
+                         ("restore", lambda *_: RestoreDialog(self).present(self)),
                          ("run-installer", lambda *_: self.run_installer())):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", cb)
@@ -413,6 +418,9 @@ class Window(Adw.ApplicationWindow):
         self.add_controller(drop)
 
         self.refresh()
+        last = backup.last_restore()
+        if last and last[2]:
+            self.toast("A restore was interrupted. Undo it under Menu → Restore…")
 
     # ---------------- pages
 
@@ -2427,6 +2435,16 @@ class Window(Adw.ApplicationWindow):
         prefs.add(page)
         prefs.present(self)
 
+    def after_restore(self):
+        """Settings, names and pictures may all have changed: show them."""
+        size = core.load_settings().get("picture_size", "medium")
+        set_picture_size(size)
+        self.lookup_action("picture-size").set_state(GLib.Variant("s", size))
+        for tg in getattr(self, "_size_switches", []):
+            tg.set_active_name(size)
+        THUMBS.cache.clear()
+        self.refresh()
+
     def on_open_community(self, *_):
         Gtk.FileLauncher.new(Gio.File.new_for_path(core.community_path())).launch(self, None, None)
 
@@ -3069,6 +3087,18 @@ class App(Adw.Application):
             suggested = companions.default_args(exe)
             ask_start_options(win, f"Add {os.path.splitext(os.path.basename(exe))[0]}?", "Add",
                               suggested, suggested, lambda _args: None)
+        if os.environ.get("MLM_BACK_UP"):  # screenshot testing: a path saves a backup there
+            dlg = BackupDialog(win)
+            dlg.present(win)
+            if os.environ["MLM_BACK_UP"].startswith("/"):
+                GLib.timeout_add(1200, lambda: (dlg.save(os.environ["MLM_BACK_UP"]), False)[1])
+        if os.environ.get("MLM_RESTORE"):  # screenshot testing: the dialog, for a backup's path its contents
+            path = os.environ["MLM_RESTORE"]
+            dlg = RestoreDialog(win, path if path.startswith("/") else None)
+            dlg.present(win)
+            if os.environ.get("MLM_RESTORE_NOW"):  # "ask" (confirmation) or, on a scratch sim, "go"
+                go = os.environ["MLM_RESTORE_NOW"] == "go"
+                GLib.timeout_add(1500, lambda: (dlg.restore(dlg.chosen()) if go else dlg.confirm(), False)[1])
         if os.environ.get("MLM_RENAME"):  # screenshot testing: rename dialog for a package
             win.rename(names.for_package(next(p for p in win.packages if p.name == os.environ["MLM_RENAME"])))
         if os.environ.get("MLM_JUMP"):  # screenshot testing: jump from Storage to a package

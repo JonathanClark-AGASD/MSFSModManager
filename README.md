@@ -55,6 +55,10 @@ Every tab has a side menu on the left for what it lists.
   options, and Linux programs (such as AppImages) can be listed too, to start with **Launch** or, with
   their switch on, with the sim. The app keeps a copy of the
   sim's original `exe.xml` in its data folder.
+- **Back Up… / Restore…** (menu): saves your settings, profiles, side programs, renames, pictures,
+  `exe.xml`, Maddog X settings and the originals of converted liveries in one file, and puts back the
+  parts you choose, for example after a reinstall. The add-ons themselves aren't in it, only a list of
+  them. The programs it would put on your lists are shown before you confirm, and a restore can be undone.
 - **Rename:** the pencil button on a livery or add-on changes its name, here and in the sim (the
   livery picker, or the Content Manager). **Restore Original Name** puts it back. An update of the
   add-on brings its own name back.

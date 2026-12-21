@@ -178,6 +178,16 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
 - **Remove:** delete the package folder. Add-ons installed with a Windows installer may also have
   an uninstaller: run it the same way as the installer (`protontricks-launch --appid 2537590 …`).
 
+### Back up before a reinstall
+
+**Menu → Back Up…** in MSFS 24 Mod Manager saves its settings, profiles, renames, pictures and the
+originals of converted liveries in one file, with the sim's `exe.xml` and the Maddog X settings. It
+doesn't save the add-ons, only a list of them, so keep your downloads.
+
+After a reinstall: start the sim once, close it, install your add-ons, then use **Menu → Restore…**.
+Names and pictures go back into the add-ons that are installed; the summary lists the ones that
+aren't. **Undo** puts everything back as it was, right away or later from the same menu entry.
+
 ## 5. If it doesn't show up
 
 MSFS 24 Mod Manager can look for the common causes for you: **Add-ons → Health Check** lists

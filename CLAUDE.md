@@ -48,6 +48,9 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
   converter + Revert), `ktx.py` (DDS→KTX2), `names.py` (rename), `pictures.py`, `companions.py`
   (exe.xml side programs), `installers.py` (Windows installers in the prefix), `help.py`
   (renders `data/help/manual-install.md`).
+- `backup.py` (Back Up / Restore: the file format, checks, the undo journal; no GTK) and
+  `backup_dialogs.py` (its two dialogs). Anything new the app stores belongs in a backup too:
+  add it to `_collect`, `_PATTERNS` and a `_restore_…` step.
 - `tests/test_core.py`: unittest, synthetic temp folders, needs no sim.
 - `io.github.JonathanClark_AGASD.MSFSModManager.yml`: Flatpak manifest.
   `data/…metainfo.xml`: release notes per version (`appstreamcli validate`).
@@ -85,7 +88,8 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
-  `MLM_PREFS=1`, `MLM_ADD_PROGRAM=1`, `MLM_PROGRAM_OPTIONS=<exe path>`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,
+  `MLM_PREFS=1`, `MLM_BACK_UP=1|<file to save>`, `MLM_RESTORE=1|<backup>`
+  (with `MLM_RESTORE_NOW=ask|go`; `go` restores, so scratch sims only), `MLM_ADD_PROGRAM=1`, `MLM_PROGRAM_OPTIONS=<exe path>`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,
   `MLM_ADDON_FILTER=Conflicts` (duplicate airports), `MLM_KEEP=<package or Store id>` (Keep This
   One on a conflict: it switches add-ons off, so scratch sims only).
 - Popovers (menus) don't show in screenshots. Look at every shot before calling UI work done.

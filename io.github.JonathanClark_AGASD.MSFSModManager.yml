@@ -34,9 +34,14 @@ modules:
 
   # checks the digital signature (Authenticode) of a Windows installer before it is run; about 0.4 MB
   - name: osslsigncode
-    buildsystem: cmake-ninja
-    config-opts:
-      - -DCMAKE_BUILD_TYPE=Release
+    buildsystem: simple
+    build-commands:
+      - cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - cmake --build _build
+      - install -Dm755 _build/osslsigncode /app/bin/osslsigncode
+      - install -Dm644 COPYING.txt /app/share/licenses/osslsigncode/COPYING.txt
+      # the Microsoft-trusted code signing authorities, as shipped with osslsigncode
+      - install -Dm644 code_signing_ca.pem /app/share/osslsigncode/code_signing_ca.pem
     sources:
       - type: archive
         url: https://github.com/mtrojnar/osslsigncode/releases/download/2.16/osslsigncode-2.16.tar.gz

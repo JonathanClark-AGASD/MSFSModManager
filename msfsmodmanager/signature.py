@@ -2,8 +2,9 @@
 
 Uses `osslsigncode verify`, which checks the signature, that the file still matches the hash the
 signature covers, and the certificate chain up to a root in the system's certificate list.
-That list is the public CAs Linux trusts for the web, not Windows' own list, so a file signed
-by a Microsoft-only root shows as "can't be checked", never as verified.
+The certificate list is `code_signing_ca.pem` from the osslsigncode release: the code signing
+authorities of Microsoft's trusted root program, the same set Windows relies on. Without that file
+nothing is checked (the web's CA list is not a code signing list).
 
 A signer's name is only ever reported as verified for status "valid".
 """
@@ -14,7 +15,7 @@ import subprocess
 from dataclasses import dataclass
 
 TIMEOUT = 40
-CA_FILES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem")
+CA_FILES = ("/app/share/osslsigncode/code_signing_ca.pem", "/usr/share/osslsigncode/code_signing_ca.pem")
 
 
 @dataclass
@@ -62,6 +63,8 @@ def _signer(out):
 
 def parse(rc, out, err=""):
     text = out + "\n" + err
+    if "MISMATCH" in out:      # the file's own hash differs from the one the signature covers
+        return Result("altered")
     if "Signature verification: ok" in out and rc == 0:
         signer = _signer(out)
         if signer:
@@ -71,8 +74,6 @@ def parse(rc, out, err=""):
         return Result("untrusted", _signer(out))
     if "Unable to extract existing signature" in text or "No signature found" in text:
         return Result("unsigned")
-    if "Number of verified signatures" in out and "Message digest algorithm" not in out:
-        return Result("altered")
     return Result("unchecked", detail="unexpected answer from the checker")
 
 
@@ -84,7 +85,7 @@ def check(path, run=None):
         if not exe:
             return Result("unchecked", detail="the signature checker isn't installed")
         if not ca:
-            return Result("unchecked", detail="no certificate list was found")
+            return Result("unchecked", detail="the list of trusted signing authorities is missing")
 
         def run(argv):
             r = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=TIMEOUT)

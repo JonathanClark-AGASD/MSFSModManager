@@ -149,8 +149,9 @@ aircraft are streamed by the sim, so the message says "couldn't find", not "you 
 
 The confirmation shows the file's digital signature: who signed it, and whether it was changed
 afterwards. The name counts as verified only when the signature and its certificate chain were
-checked against the system's list of trusted authorities (not Windows' own list, so some genuine
-files show as "isn't trusted here"). "Not signed" is common for small programs. A signature tells
+checked against the code signing authorities Microsoft's trusted root program lists (the list that
+comes with the `osslsigncode` checker). A genuine file can still show as "isn't trusted here" if its
+authority isn't on that list. "Not signed" is common for small programs. A signature tells
 you who made a program, not that it is harmless, and a program run through Proton can usually reach
 your personal files, not just the sim's.
 

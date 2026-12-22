@@ -261,7 +261,8 @@ Signature verification: ok
 Number of verified signatures: 1
 """
 UNTRUSTED = VALID.replace("Signature verification: ok", "Signature verification: failed")
-ALTERED = "Number of verified signatures: 1\n"
+ALTERED = ("(Primary Signature)\n\nMessage digest algorithm  : SHA256\nCurrent message digest    : 47B4 \n"
+           "Calculated message digest : 340A     MISMATCH!!!\n\nNumber of verified signatures: 1\nFailed\n")
 
 
 class SignatureTests(unittest.TestCase):

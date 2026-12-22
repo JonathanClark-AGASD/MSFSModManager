@@ -270,6 +270,13 @@ class SignatureTests(unittest.TestCase):
         from msfsmodmanager import signature
         return signature.check("/x/Setup.exe", run=lambda argv: (rc, out, err))
 
+    def test_works_offline_with_an_expired_but_timestamped_certificate(self):
+        from msfsmodmanager import signature
+        seen = []
+        signature.check("/x/Setup.exe", run=lambda argv: (seen.extend(argv), (1, "", ""))[1])
+        self.assertIn("-ignore-crl", seen)      # else the missing revocation list fails the timestamp
+        self.assertIn("-TSA-CAfile", seen)
+
     def test_valid_names_the_signer(self):
         r = self.check(0, VALID)
         self.assertEqual((r.status, r.signer), ("valid", "Example Software Ltd"))

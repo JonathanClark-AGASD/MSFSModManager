@@ -28,7 +28,8 @@ class Result:
         s = self.signer
         return {
             "valid": f"Digital signature: valid. Signed by {s}. The file hasn't been changed since, and the "
-                     "certificate chains to a trusted authority. That tells you who made it, not that it is harmless.",
+                     "certificate chains to a trusted authority (whether it was later cancelled isn't checked). "
+                     "That tells you who made it, not that it is harmless.",
             "untrusted": (f"Digital signature: the file matches its signature, but the certificate isn't trusted "
                           f"here, so the name isn't verified (it claims to be from {s})." if s else
                           "Digital signature: present, but its certificate isn't trusted here."),
@@ -91,7 +92,10 @@ def check(path, run=None):
             r = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=TIMEOUT)
             return r.returncode, r.stdout, r.stderr
     try:
-        rc, out, err = run([exe or "osslsigncode", "verify", "-CAfile", ca, "-in", path])
+        # -ignore-crl: revocation lists have to be downloaded, and without network a missing list fails
+        # the timestamp, which makes every program whose certificate has since expired look untrusted.
+        rc, out, err = run([exe or "osslsigncode", "verify", "-ignore-crl", "-CAfile", ca,
+                            "-TSA-CAfile", ca, "-in", path])
     except subprocess.TimeoutExpired:
         return Result("unchecked", detail="it took too long")
     except OSError as e:

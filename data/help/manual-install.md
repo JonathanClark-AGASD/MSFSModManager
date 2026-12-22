@@ -151,7 +151,8 @@ The confirmation shows the file's digital signature: who signed it, and whether 
 afterwards. The name counts as verified only when the signature and its certificate chain were
 checked against the code signing authorities Microsoft's trusted root program lists (the list that
 comes with the `osslsigncode` checker). A genuine file can still show as "isn't trusted here" if its
-authority isn't on that list. "Not signed" is common for small programs. A signature tells
+authority isn't on that list. Whether a certificate was later cancelled isn't checked, because that
+needs the internet. "Not signed" is common for small programs. A signature tells
 you who made a program, not that it is harmless, and a program run through Proton can usually reach
 your personal files, not just the sim's.
 

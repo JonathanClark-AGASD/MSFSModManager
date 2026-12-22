@@ -4,7 +4,9 @@
   msfs-mod-manager                 open the app
   msfs-mod-manager FILE...         open the app and install these downloads
   msfs-mod-manager list            list installed liveries
-  msfs-mod-manager install FILE... install from the command line
+  msfs-mod-manager install FILE... [--replace] [--skip-scripts]
+                                   install from the command line; a download with scripts or
+                                   programs is refused unless --skip-scripts leaves them out
 """
 import os
 import sys
@@ -26,10 +28,11 @@ def cli(argv):
         return 0
     if cmd == "install":
         replace = "--replace" in argv
+        skip = "--skip-scripts" in argv     # leave scripts and programs out instead of refusing
         rc = 0
-        for src in [a for a in argv[2:] if a != "--replace"]:
+        for src in [a for a in argv[2:] if a not in ("--replace", "--skip-scripts")]:
             try:
-                for p in core.install(src, replace=replace):
+                for p in core.install(src, replace=replace, leave_out=skip):
                     print(f"installed: {os.path.basename(p)}")
             except core.InstallError as e:
                 print(f"{os.path.basename(src)}: {e}", file=sys.stderr)

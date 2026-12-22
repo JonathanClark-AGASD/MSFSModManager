@@ -30,7 +30,9 @@ MADDOG_VARIANTS = {"MADDOGX20TH": "MD82", "MADDOGX20TH83": "MD83", "MADDOGX20TH8
 VARIANT_LABEL = {"MD82": "MD-82", "MD83": "MD-83", "MD88": "MD-88", "": "All variants"}
 ALLOWED_JUNK = {"msfslayoutgenerator.exe"}  # bundled by many authors; never needed here
 # programs that would run on the PC. (.js is fine: MSFS panels run it inside the sim's UI.)
-FORBIDDEN_EXT = {".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".msi", ".scr", ".com", ".sh", ".jar", ".lnk"}
+SCRIPT_EXT = {".bat", ".cmd", ".ps1", ".vbs", ".sh"}                      # small scripts: offered plainly
+PROGRAM_EXT = {".exe", ".dll", ".msi", ".scr", ".com", ".jar", ".lnk"}     # programs: a stronger warning
+FORBIDDEN_EXT = SCRIPT_EXT | PROGRAM_EXT
 ARCHIVE_EXT = (".zip", ".rar", ".7z")
 DATA_HOME = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "msfs-mod-manager")
 CACHE_HOME = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "msfs-mod-manager")
@@ -624,8 +626,9 @@ class Found:
     extra: dict = field(default_factory=dict)
 
 
-def check_safe(root):
-    """Refuse sources carrying executables (apart from the harmless layout generator)."""
+def find_programs(root):
+    """Relative paths (sorted) of scripts and programs under root, apart from the harmless layout
+    generator."""
     bad = []
     for d, _, files in os.walk(root):
         for f in files:
@@ -633,9 +636,73 @@ def check_safe(root):
                 continue
             if os.path.splitext(f)[1].lower() in FORBIDDEN_EXT:
                 bad.append(os.path.relpath(os.path.join(d, f), root))
+    return sorted(bad)
+
+
+def check_safe(root):
+    """Refuse sources carrying scripts or programs (apart from the harmless layout generator)."""
+    bad = find_programs(root)
     if bad:
-        raise InstallError("this download contains programs or scripts, so it was not installed:\n  "
-                           + "\n  ".join(bad[:8]))
+        raise InstallError("this download contains programs or scripts, so it was not installed "
+                           "(install it without them to leave them out):\n  " + "\n  ".join(bad[:8]))
+
+
+@dataclass
+class Review:
+    """What an install wants to ask the user about before going ahead."""
+    name: str
+    scripts: list = field(default_factory=list)     # relative paths
+    programs: list = field(default_factory=list)
+    aircraft: list = field(default_factory=list)    # (package label, aircraft folder, status, path)
+
+    @property
+    def empty(self):
+        return not (self.scripts or self.programs or self.aircraft)
+
+
+class InstallCancelled(InstallError):
+    pass
+
+
+def _livery_aircraft(pkg):
+    """Aircraft folder names a package has liveries for."""
+    return [os.path.basename(os.path.dirname(p))
+            for p in glob.glob(os.path.join(pkg, "SimObjects", "Airplanes", "*", "liveries"))]
+
+
+def missing_aircraft(found, community):
+    """Liveries in `found` whose aircraft isn't installed (or is switched off): list of
+    (package label, aircraft folder, 'missing'|'off', path of the switched-off aircraft).
+    Uses the Health Check's detection, so the two agree. An aircraft in the same download counts."""
+    from . import health
+    look = health.AircraftLookup(community, extra=[a for f in found if f.kind == "native"
+                                                   for a in health._aircraft_folders(f.path)])
+    out = []
+    for f in found:
+        if f.kind != "native":
+            continue
+        for ac in _livery_aircraft(f.path):
+            st = look.status(ac)
+            if st in ("missing", "off"):
+                out.append((f.label, ac, st, look.off.get(ac.upper(), "")))
+    return out
+
+
+def _leave_out(root, paths, work, log):
+    """Make a copy of the download without `paths`. An extracted download is trimmed in place; a
+    folder the user chose is copied, so the original is never changed. Returns the new root."""
+    gone = {p.replace("\\", "/").lower() for p in paths}
+    if root.startswith(work + os.sep):
+        for p in paths:
+            os.remove(os.path.join(root, p))
+        return root
+    new = os.path.join(work, "src-trimmed")
+
+    def ignore(d, names):
+        rel = os.path.relpath(d, root).replace(os.sep, "/")
+        return [n for n in names if (n if rel == "." else f"{rel}/{n}").lower() in gone]
+    shutil.copytree(root, new, ignore=ignore)
+    return new
 
 
 def detect(root):
@@ -827,7 +894,7 @@ def _place(staged, community, name, replace, log, folder=None):
     return final
 
 
-def install_native(found, community, replace, log, progress=None):
+def install_native(found, community, replace, log, progress=None, relayout=False):
     name = os.path.basename(found.path.rstrip("/"))
     if name.endswith(".__x"):
         name = name[:-4]
@@ -835,8 +902,9 @@ def install_native(found, community, replace, log, progress=None):
     shutil.rmtree(staged, ignore_errors=True)
     _copy_tree(found.path, staged, progress, movable=found.extra.get("movable", False))
     probs = layout_problems(staged)
-    if probs:
-        log(f"Fixing file list ({len(probs)} problem{'s' if len(probs) != 1 else ''} in the author's layout.json)")
+    if probs or relayout:
+        if probs:
+            log(f"Fixing file list ({len(probs)} problem{'s' if len(probs) != 1 else ''} in the author's layout.json)")
         write_layout(staged)
     return _place(staged, community, name, replace, log)
 
@@ -953,9 +1021,16 @@ def _archive_size(archive):
     return int(os.path.getsize(archive) * 1.3)
 
 
-def install(source, community=None, replace=False, log=print, progress=None):
+def install(source, community=None, replace=False, log=print, progress=None, leave_out=False,
+            decide=None):
     """Install every livery/package found in a download (archive or folder). Returns installed paths.
-    progress(fraction) is called while files are copied; progress(None) means 'working'."""
+    progress(fraction) is called while files are copied; progress(None) means 'working'.
+
+    Scripts and programs in the download are refused, unless leave_out is True (they are left out
+    of the installed copy and never run; a folder you chose is not changed) or decide(review)
+    returns True. decide is also asked when a livery's aircraft isn't installed (one question for
+    both). Returning "switch-on" also turns on a switched-off aircraft. Without decide, a missing
+    aircraft only gets a warning in the log."""
     community = community or community_path()
     if not os.path.isdir(community):
         raise InstallError(f"Community folder not found: {community}")
@@ -974,10 +1049,37 @@ def install(source, community=None, replace=False, log=print, progress=None):
             movable = True
         else:
             raise InstallError("drop a .zip, .rar or .7z download, or a livery folder")
-        check_safe(root)
         found = detect(root)
         if not found:
+            check_safe(root)
             raise InstallError("no livery or package was found in this download")
+        extras = find_programs(root)
+        missing = missing_aircraft(found, community)
+        switch_on = False
+        if decide is None:
+            for label, ac, st, _ in missing:
+                log(f"⚠ {label}: the {pretty_aircraft(ac)} "
+                    + ("is switched off" if st == "off" else "wasn't found") + " in Community")
+        if extras and not leave_out and decide is None:
+            check_safe(root)
+        if decide is not None and (extras or missing):
+            review = Review(os.path.basename(source.rstrip("/")),
+                            [e for e in extras if os.path.splitext(e)[1].lower() in SCRIPT_EXT],
+                            [e for e in extras if os.path.splitext(e)[1].lower() in PROGRAM_EXT],
+                            missing)
+            answer = decide(review)
+            if not answer:
+                raise InstallCancelled("not installed (you cancelled)")
+            switch_on = answer == "switch-on"
+            leave_out = bool(extras)
+        if extras and leave_out:
+            log(f"Leaving out {len(extras)} script{'s' if len(extras) != 1 else ''} or program"
+                f"{'s' if len(extras) != 1 else ''} (never run, not installed): " + ", ".join(extras[:6])
+                + (" …" if len(extras) > 6 else ""))
+            root = _leave_out(root, extras, work, log)
+            found = detect(root)
+            if find_programs(root):
+                raise InstallError("a program was left in the download, so it was not installed")
         _report_leftovers(root, found, log)
         installed = []
         for f in found:
@@ -985,11 +1087,17 @@ def install(source, community=None, replace=False, log=print, progress=None):
             f.extra["movable"] = movable
             if f.kind == "native":
                 log(f"Installing {f.label}")
-                installed.append(install_native(f, community, replace, log, progress))
+                installed.append(install_native(f, community, replace, log, progress, relayout=bool(extras)))
             elif f.kind == "maddog-bare":
                 installed.append(install_maddog_bare(f, community, replace, log))
             else:
                 installed.append(install_maddog_legacy(f, community, replace, log))
+        if switch_on:
+            from . import health
+            for label, ac, st, path in missing:
+                if st == "off" and path:
+                    log(f"Switching the {pretty_aircraft(ac)} on")
+                    health._switch_on(path, community)
         try:   # keep screenshots/posters that came with the download as picture choices
             from . import pictures
             pictures.keep_download_images(root, [f.path for f in found], installed)

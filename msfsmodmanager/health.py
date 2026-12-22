@@ -286,38 +286,57 @@ def _stock_ids(community):
     return ids
 
 
+class AircraftLookup:
+    """Where an aircraft folder name stands: installed and on, installed but switched off, or not
+    found. One place for this, shared by the Health Check and the pre-install check."""
+
+    def __init__(self, community, extra=()):
+        self.community = community
+        self.on, self.off = set(), {}
+        for folder, enabled in core.addon_folders(community):
+            try:
+                names = os.listdir(folder)
+            except OSError:
+                continue
+            for n in names:
+                pkg = os.path.join(folder, n)
+                if n.startswith(".") or not os.path.isdir(pkg):
+                    continue
+                for ac in _aircraft_folders(pkg):
+                    if enabled:
+                        self.on.add(ac)
+                    else:
+                        self.off.setdefault(ac, pkg)
+        self.known = self.on | _official_aircraft(os.path.dirname(community.rstrip("/"))) \
+            | {e.upper() for e in extra}
+        self._stock = None
+
+    def status(self, aircraft, is_maddog=False):
+        """'ok', 'off' (switched off), 'stock' (looks like one of the sim's own, which may be
+        streamed, so we can't tell) or 'missing'."""
+        ac = aircraft.upper()
+        if ac in self.known or (is_maddog and core.maddog_installed(self.community)):
+            return "ok"
+        if ac not in self.off:
+            if self._stock is None:
+                self._stock = _stock_ids(self.community)
+            if _looks_stock(aircraft, self._stock):
+                return "stock"
+            return "missing"
+        return "off"
+
+
 def _check_liveries(community):
     out = []
-    on, off = set(), {}
-    for folder, enabled in core.addon_folders(community):
-        try:
-            names = os.listdir(folder)
-        except OSError:
-            continue
-        for n in names:
-            pkg = os.path.join(folder, n)
-            if n.startswith(".") or not os.path.isdir(pkg):
-                continue
-            for ac in _aircraft_folders(pkg):
-                if enabled:
-                    on.add(ac)
-                else:
-                    off.setdefault(ac, pkg)
-    known = on | _official_aircraft(os.path.dirname(community.rstrip("/")))
-    stock = None
+    look = AircraftLookup(community)
+    off = look.off
     groups = {}
     for lv in core.scan(community):
         if lv.builtin:
             continue
-        ac = lv.aircraft.upper()
-        if ac in known or (lv.is_maddog and core.maddog_installed(community)):
+        if look.status(lv.aircraft, lv.is_maddog) in ("ok", "stock"):
             continue
-        if ac not in off:
-            if stock is None:
-                stock = _stock_ids(community)
-            if _looks_stock(lv.aircraft, stock):
-                continue
-        groups.setdefault((lv.pkg_path, ac), []).append(lv)
+        groups.setdefault((lv.pkg_path, lv.aircraft.upper()), []).append(lv)
     for (pkg, ac), lvs in sorted(groups.items(), key=lambda kv: os.path.basename(kv[0][0]).lower()):
         name = os.path.basename(pkg)
         what = _plural(len(lvs), "livery", "liveries")

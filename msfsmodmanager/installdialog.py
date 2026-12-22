@@ -82,11 +82,14 @@ class InstallDialog(Adw.Dialog):
             try:
                 self.progress(None)
                 out = core.install(src, community=community, replace=self.replace, log=self.log,
-                                   progress=self.progress)
+                                   progress=self.progress, decide=self._decide)
                 self.progress(1.0)
                 for p in out:
                     self.log(f"✔ Installed as {os.path.basename(p)}")
                 self.ok.append(name)
+            except core.InstallCancelled as e:
+                self.failed.append(name)
+                self.log(f"• {e}")
             except core.AlreadyInstalled as e:
                 self.conflicts.append((src, e))
                 self.log(f"• Skipped: {e}")
@@ -99,6 +102,18 @@ class InstallDialog(Adw.Dialog):
                 self.log(traceback.format_exc(limit=3))
             self.log("")
         GLib.idle_add(self._finished)
+
+    def _decide(self, review):
+        """Worker thread: ask on the window and wait for the answer."""
+        done, answer = threading.Event(), [False]
+
+        def ask():
+            review_dialog(self, review, can_switch_on=not core.sim_running(),
+                          done=lambda a: (answer.__setitem__(0, a), done.set()))
+            return False
+        GLib.idle_add(ask)
+        done.wait()
+        return answer[0]
 
     def _finished(self):
         self._stop_pulse()
@@ -163,6 +178,57 @@ class InstallDialogConvert(InstallDialog):
                 self.log(f"✘ {e}")
             self.log("")
         GLib.idle_add(self._finished)
+
+
+def review_text(review, can_switch_on=True):
+    """(heading, body, buttons) for what an install found. buttons: [(response id, label)] after Cancel."""
+    parts, extras = [], review.scripts + review.programs
+    if review.programs:
+        parts.append("This download contains programs. Add-ons shouldn't need them, so be careful: "
+                     "they could be harmful on Windows, and nothing here will run them.")
+    elif review.scripts:
+        parts.append("This download contains small scripts. They are only for Windows, and nothing "
+                     "here will run them.")
+    if extras:
+        shown = "\n".join("• " + e for e in extras[:8]) + (f"\n… and {len(extras) - 8} more" if len(extras) > 8 else "")
+        parts.append(shown)
+        parts.append("Install Without Them leaves these out of the installed copy. Your download "
+                     "isn't changed.")
+    for label, ac, st, _ in review.aircraft:
+        name = core.pretty_aircraft(ac)
+        parts.append((f"• {label}: the {name} is installed but switched off, so these liveries won't show."
+                      if st == "off" else
+                      f"• {label}: couldn't find the {name}. It may be missing, or the sim may stream it, "
+                      "so these liveries may not show until it is installed."))
+    off = any(st == "off" for _, _, st, _ in review.aircraft)
+    miss = any(st == "missing" for _, _, st, _ in review.aircraft)
+    if review.aircraft:
+        parts.insert(len(parts) - len(review.aircraft), "Aircraft check:" if extras else "")
+    heading = ("Scripts and a missing aircraft" if extras and review.aircraft else
+               "Programs in this download" if review.programs else
+               "Scripts in this download" if extras else
+               "Aircraft not found" if miss or not off else "Aircraft is switched off")
+    install = "Install Without Them" if extras else "Install Anyway"
+    if extras and review.aircraft:
+        install = "Install Without Them, Anyway"
+    buttons = [("install", install)]
+    if off and can_switch_on:
+        buttons.insert(0, ("switch-on", "Switch On and " + ("Install Without Them" if extras else "Install")))
+    return heading, "\n\n".join(p for p in parts if p), buttons
+
+
+def review_dialog(parent, review, can_switch_on=True, done=lambda a: None):
+    heading, body, buttons = review_text(review, can_switch_on)
+    dlg = Adw.AlertDialog(heading=heading, body=f"{review.name}\n\n{body}")
+    dlg.add_response("cancel", "Cancel")
+    for rid, label in buttons:
+        dlg.add_response(rid, label)
+    dlg.set_response_appearance(buttons[-1][0], Adw.ResponseAppearance.SUGGESTED)
+    dlg.set_default_response("cancel")
+    dlg.set_close_response("cancel")
+    dlg.connect("response", lambda _d, r: done(False if r == "cancel" else (True if r == "install" else r)))
+    dlg.present(parent)
+    return dlg
 
 
 def ask_start_options(parent, heading, ok, args, suggested, done):

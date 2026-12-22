@@ -630,6 +630,19 @@ class App(Adw.Application):
             suggested = companions.default_args(exe)
             ask_start_options(win, f"Add {os.path.splitext(os.path.basename(exe))[0]}?", "Add",
                               suggested, suggested, lambda _args: None)
+        if os.environ.get("MLM_REVIEW"):  # screenshot testing: scripts|programs|aircraft|both|off
+            from .installdialog import review_dialog
+            kind = os.environ["MLM_REVIEW"]
+            rv = core.Review("Toolbar_Pushback_v1.2.zip")
+            if kind in ("scripts", "both"):
+                rv.scripts = ["!ENABLE_INTERACTIVE_AUDIO.bat"]
+            if kind == "programs":
+                rv.scripts, rv.programs = ["install.bat"], ["setup.exe", "tools/helper.dll"]
+            if kind in ("aircraft", "both"):
+                rv.aircraft = [("Example livery pack", "ExampleJet", "missing", "")]
+            if kind == "off":
+                rv.aircraft = [("Example livery pack", "ExampleJet", "off", "/x")]
+            review_dialog(win, rv)
         if os.environ.get("MLM_BACK_UP"):  # screenshot testing: a path saves a backup there
             dlg = BackupDialog(win)
             dlg.present(win)

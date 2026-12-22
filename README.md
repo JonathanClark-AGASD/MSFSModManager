@@ -132,8 +132,11 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
 | A bare Maddog X livery (`livery.cfg` and `texture.*`, made for the Maddog's own manager) | Wrapped into a package, with the Load Manager picture and file put where the aircraft expects them. |
 | An MSFS 2020-style Maddog X livery (DDS textures) | Converted to the 2024 format. The textures are rewrapped as KTX2 without re-encoding, so there's no quality loss. |
 
-- **Safety:** downloads that contain programs (`.exe`, `.dll`, `.bat`, scripts and so on) are
-  refused. JavaScript inside a package is allowed, since MSFS runs it in the sim's own UI.
+- **Safety:** a download that contains programs or scripts (`.exe`, `.dll`, `.bat` and so on) is
+  not installed as it is. The app lists them and offers **Install Without Them** (left out of the
+  installed copy, never run, your download untouched); the command line needs `--skip-scripts`.
+  Before installing a livery, the app warns if its aircraft isn't installed, with **Install Anyway**.
+  JavaScript inside a package is allowed, since MSFS runs it in the sim's own UI.
   Archive entries that would land outside the target folder are refused.
 - **Leftovers:** parts of a download that aren't Community packages, such as optional
   core-file patches, are listed as not installed.
@@ -176,8 +179,13 @@ prefix, the same Windows setup the sim runs in, so it installs where the sim exp
 `protontricks` when it's installed, otherwise the Proton build Steam uses for MSFS. Pick a `.exe`,
 a `.msi`, or a `.zip` that contains one; the app asks before running it.
 
-Only run installers you trust: a program run there can change anything in the sim's Windows
-setup. This is separate from installing downloads, which still refuses any that contain programs.
+You can also drop an `.exe` or `.msi` on the window: it opens the same confirmation. The
+confirmation shows the file's digital signature (signer, and whether it was changed since; checked
+with `osslsigncode`, bundled in the Flatpak) and, if you add your own free VirusTotal API key in
+Preferences, what VirusTotal says about its SHA-256 (only the hash is sent). Neither means "safe":
+a program run there can change anything in the sim's Windows setup and can usually reach your
+personal files too. A program found inside an add-on is never offered to run. The lookup needs
+network permission, which the Flatpak doesn't have by default (see `docs/v0.6-ideas.md`).
 The Flatpak needs permission to start programs outside its sandbox for this
 (`--talk-name=org.freedesktop.Flatpak`); it's granted in the manifest.
 

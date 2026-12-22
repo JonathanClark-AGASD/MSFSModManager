@@ -16,6 +16,8 @@ from . import airports  # noqa: E402
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
 from . import installers  # noqa: E402
+from . import signature  # noqa: E402
+from . import virustotal  # noqa: E402
 from . import names  # noqa: E402
 from . import store  # noqa: E402
 from .widgets import THUMBS, only2024_pill, pill, placeholder_picture, plural  # noqa: E402
@@ -64,9 +66,12 @@ class AddonsTabMixin:
         name = os.path.basename(path)
         body = (f"{name} will run inside Microsoft Flight Simulator 2024's own Windows setup (its Proton "
                 f"prefix), using {label}. Its install lands where the sim expects it, as on Windows.\n\n"
-                "Only run installers you trust. A program run there can change anything in the sim's "
-                "Windows setup, including other add-ons.")
+                "Only run installers you trust. A program run this way can change anything in the sim's "
+                "Windows setup, including other add-ons, and can usually reach your personal files too "
+                "(Documents, Downloads and so on). The checks below look for known problems. "
+                "They can't promise a program is harmless.")
         dlg = Adw.AlertDialog(heading=f"Run {name}?", body=body)
+        dlg.set_extra_child(self._installer_checks(path))
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("run", "Run Installer")
         dlg.set_response_appearance("run", Adw.ResponseAppearance.SUGGESTED)
@@ -74,6 +79,40 @@ class AddonsTabMixin:
         dlg.set_close_response("cancel")
         dlg.connect("response", lambda _d, r: r == "run" and InstallerDialog(self, path, how).present(self))
         dlg.present(self)
+        return dlg
+
+    def _installer_checks(self, path):
+        """The signature and (if switched on) VirusTotal lines of the confirmation, filled in from a
+        worker thread so the window never waits."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        def line(text):
+            lab = Gtk.Label(label=text, wrap=True, xalign=0, selectable=True, max_width_chars=60)
+            box.append(lab)
+            return lab
+        zipped = path.lower().endswith(".zip")
+        sig = line("Digital signature: not checked (the installer is inside a .zip)" if zipped
+                   else "Digital signature: checking…")
+        vt = line("VirusTotal: checking…") if virustotal.available() else None
+        def show(lab, text, bad=False):
+            lab.set_label(text)
+            if bad:
+                lab.add_css_class("error")
+            return False
+
+        def work():
+            try:
+                digest = virustotal.sha256(path)
+            except OSError:
+                digest = ""
+            if not zipped:
+                res = signature.check(path)
+                GLib.idle_add(show, sig, res.text(), res.status in ("altered",))
+            if vt is not None:
+                rep = virustotal.lookup(digest) if digest else virustotal.Report("error")
+                GLib.idle_add(show, vt, rep.text(), rep.status == "flagged")
+        threading.Thread(target=work, daemon=True).start()
+        return box
 
     def _build_addons_page(self):
         self.profile_btn = Gtk.MenuButton(label="Profiles", tooltip_text="Saved sets of add-ons to switch on and off together",

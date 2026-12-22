@@ -132,6 +132,35 @@ Inside the package: usually `html_ui`, sometimes texture or sound replacements.
 2. Mods that replace the sim's own files (textures, sounds, effects) can stop working after a sim
    update. If something looks wrong after an update, try without them first.
 
+### Scripts and programs inside a download
+
+Some add-on downloads carry a small script (a `.bat`, say) or a program next to the add-on itself. The
+app lists them and offers **Install Without Them**: they are left out of the installed copy and
+never run, and your download is not changed. The add-on's `layout.json` is rebuilt without them. From
+the command line, `install` refuses such a download unless you add `--skip-scripts`. A program found
+inside an add-on is never offered to run. To run an installer on purpose, use **Run Windows Installer…**
+or drop the `.exe` or `.msi` on the window.
+
+If a livery's aircraft isn't installed (or is switched off), the app says so before installing and
+offers **Install Anyway**. It uses the same check as Add-ons → Health, and can't always tell: some
+aircraft are streamed by the sim, so the message says "couldn't find", not "you don't have".
+
+### Checks before running an installer
+
+The confirmation shows the file's digital signature: who signed it, and whether it was changed
+afterwards. The name counts as verified only when the signature and its certificate chain were
+checked against the system's list of trusted authorities (not Windows' own list, so some genuine
+files show as "isn't trusted here"). "Not signed" is common for small programs. A signature tells
+you who made a program, not that it is harmless, and a program run through Proton can usually reach
+your personal files, not just the sim's.
+
+Optional: VirusTotal. In Preferences, paste your own free API key (from virustotal.com). The app then
+sends only the file's SHA-256 fingerprint, never the file, and shows how many scanners flagged it.
+VirusTotal's free (public) API allows 4 lookups a minute and 500 a day, and is for personal,
+non-commercial use. "Never seen" does not mean clean, and "none flagged" does not mean safe. The key
+is stored in a file only you can read and is not part of a backup. The Flatpak needs network
+permission for this; if it doesn't have it, the field is switched off and says how to allow it.
+
 ### Windows installers (`.exe`, `.msi`)
 
 Navigraph, FSUIPC, many paid aircraft (PMDG, Fenix, iniBuilds) and some scenery come as Windows

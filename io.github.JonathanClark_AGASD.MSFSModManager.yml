@@ -32,6 +32,16 @@ modules:
         sha256: a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4
         strip-components: 0
 
+  # checks the digital signature (Authenticode) of a Windows installer before it is run; about 0.4 MB
+  - name: osslsigncode
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+    sources:
+      - type: archive
+        url: https://github.com/mtrojnar/osslsigncode/releases/download/2.16/osslsigncode-2.16.tar.gz
+        sha256: ed22d02c600db04d3559c4c5dd2834c31e6acbbdebcadd34dca40806f8abf62c
+
   - name: msfs-mod-manager
     buildsystem: simple
     build-commands:

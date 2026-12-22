@@ -9,7 +9,6 @@ import zipfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from msfsmodmanager import core  # noqa: E402
 
-HAS_GI = bool(__import__("importlib").util.find_spec("gi"))
 BAT = "!ENABLE_INTERACTIVE_AUDIO.bat"
 
 
@@ -125,6 +124,124 @@ class LeaveOutTests(unittest.TestCase):
                            capture_output=True, text=True, env=env)
         self.assertNotIn("unrecognized", r.stderr)
         self.assertNotIn("contains programs", r.stderr)
+
+
+class MissingAircraftTests(unittest.TestCase):
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.d = self._t.name
+        self.packages = os.path.join(self.d, "Packages")
+        self.community = os.path.join(self.packages, "Community")
+        os.makedirs(self.community)
+        self.log = []
+
+    def tearDown(self):
+        self._t.cleanup()
+
+    def aircraft_pkg(self, folder, name="the-jet", where=None):
+        base = os.path.join(where or self.community, name)
+        d = os.path.join(base, "SimObjects", "Airplanes", folder)
+        os.makedirs(os.path.join(d, "presets"))
+        with open(os.path.join(d, "aircraft.cfg"), "w") as fh:
+            fh.write("[VERSION]\nmajor = 1\n")
+        for f, body in (("manifest.json", json.dumps({"title": name, "content_type": "AIRCRAFT"})),
+                        ("layout.json", json.dumps({"content": []}))):
+            with open(os.path.join(base, f), "w") as fh:
+                fh.write(body)
+        return base
+
+    def test_missing_off_and_present(self):
+        src = os.path.join(self.d, "dl")
+        os.makedirs(src)
+        livery_dir(src, "pack-a", "ExampleJet")
+        found = core.detect(src)
+        got = core.missing_aircraft(found, self.community)
+        self.assertEqual([(g[0], g[1], g[2]) for g in got], [("pack-a", "ExampleJet", "missing")])
+        # installed but switched off (Community-disabled sits beside Community)
+        off = self.aircraft_pkg("ExampleJet", where=os.path.join(self.packages, "Community-disabled"))
+        got = core.missing_aircraft(found, self.community)
+        self.assertEqual([(g[2], g[3]) for g in got], [("off", off)])
+        # installed and on
+        self.aircraft_pkg("ExampleJet")
+        os.rename(off, off + "-x") if os.path.exists(off) else None
+        import shutil
+        shutil.rmtree(os.path.join(self.packages, "Community-disabled"), ignore_errors=True)
+        self.assertEqual(core.missing_aircraft(found, self.community), [])
+
+    def test_agrees_with_the_health_check(self):
+        from msfsmodmanager import health
+        livery_dir(self.community, "pack-a", "ExampleJet")
+        kinds = [p.kind for p in health.check(self.community) if "pack-a" in p.packages and p.kind != "layout"]
+        self.assertEqual(kinds, ["no-aircraft"])
+        src = os.path.join(self.d, "dl")
+        os.makedirs(src)
+        livery_dir(src, "pack-a", "ExampleJet")
+        self.assertEqual(len(core.missing_aircraft(core.detect(src), self.community)), 1)
+        self.aircraft_pkg("ExampleJet")
+        self.assertEqual([p.kind for p in health.check(self.community) if "pack-a" in p.packages and p.kind != "layout"], [])
+        self.assertEqual(core.missing_aircraft(core.detect(src), self.community), [])
+
+    def test_stock_aircraft_is_not_flagged_and_same_download_counts(self):
+        src = os.path.join(self.d, "dl")
+        os.makedirs(src)
+        livery_dir(src, "pack-s", "Asobo_C152")
+        livery_dir(src, "pack-b", "NewJet")
+        self.aircraft_pkg("NewJet", name="newjet-aircraft", where=src)
+        self.assertEqual(core.missing_aircraft(core.detect(src), self.community), [])
+
+    def test_install_asks_once_with_scripts_and_installs_anyway(self):
+        z = os.path.join(self.d, "p.zip")
+        src = os.path.join(self.d, "dl")
+        os.makedirs(src)
+        base = livery_dir(src, "pack-a", "ExampleJet")
+        with zipfile.ZipFile(z, "w") as zf:
+            for dp, _, fs in os.walk(base):
+                for f in fs:
+                    full = os.path.join(dp, f)
+                    zf.write(full, os.path.join("pack-a", os.path.relpath(full, base)))
+            zf.writestr("pack-a/fix.bat", "echo")
+        asked = []
+
+        def decide(review):
+            asked.append(review)
+            return True
+        (pkg,) = core.install(z, community=self.community, log=self.log.append, decide=decide)
+        self.assertEqual(len(asked), 1)                       # one question for both
+        self.assertEqual(len(asked[0].aircraft), 1)
+        self.assertEqual(len(asked[0].scripts), 1)
+        self.assertFalse(os.path.exists(os.path.join(pkg, "fix.bat")))
+
+    def test_cancel_installs_nothing_and_cli_only_warns(self):
+        src = os.path.join(self.d, "dl")
+        os.makedirs(src)
+        livery_dir(src, "pack-a", "ExampleJet")
+        with self.assertRaises(core.InstallCancelled):
+            core.install(src, community=self.community, log=self.log.append, decide=lambda r: False)
+        self.assertEqual(os.listdir(self.community), [])
+        core.install(src, community=self.community, log=self.log.append)    # no decide: warns, installs
+        self.assertTrue(any("wasn't found" in m for m in self.log))
+
+    def test_switch_on_turns_the_aircraft_on(self):
+        src = os.path.join(self.d, "dl")
+        os.makedirs(src)
+        livery_dir(src, "pack-a", "ExampleJet")
+        off = self.aircraft_pkg("ExampleJet", name="the-jet", where=os.path.join(self.packages, "Community-disabled"))
+        core.install(src, community=self.community, log=self.log.append, decide=lambda r: "switch-on")
+        self.assertFalse(os.path.exists(off))
+        self.assertTrue(os.path.isdir(os.path.join(self.community, "the-jet")))
+
+
+class ReviewTextTests(unittest.TestCase):
+    def test_one_combined_text(self):
+        rv = core.Review("x.zip", scripts=["a/fix.bat"], aircraft=[("Pack", "ExampleJet", "missing", "")])
+        heading, body, buttons = core.review_text(rv)
+        self.assertIn("fix.bat", body)
+        self.assertIn("couldn't find", body)
+        self.assertNotIn("you don't have", body)
+        self.assertEqual([b[0] for b in buttons], ["install"])
+        rv.aircraft = [("Pack", "ExampleJet", "off", "/x")]
+        self.assertEqual([b[0] for b in core.review_text(rv)[2]], ["switch-on", "install"])
+        self.assertEqual([b[0] for b in core.review_text(rv, can_switch_on=False)[2]], ["install"])
 
 
 if __name__ == "__main__":

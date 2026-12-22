@@ -194,7 +194,7 @@ msfs-mod-manager FILE...                        # open the app and install these
 - `msfsmodmanager/core.py`: finding the sim, scanning, detecting, installing, removing.
 - `msfsmodmanager/ktx.py`: DDS to KTX2 rewrap.
 - `msfsmodmanager/airports.py`: airport codes from scenery BGL files, duplicate airports.
-- `msfsmodmanager/app.py`: the GTK4/libadwaita interface.
+- `msfsmodmanager/app.py` and the `*_tab.py`, `widgets.py`, `dialogs.py`, `installdialog.py`, `sidemenu.py` modules: the GTK4/libadwaita interface.
 - `msfs-mod-manager`: the launcher and command line.
 
 Run the tests with `python3 -m unittest discover -s tests`. They need no sim install.

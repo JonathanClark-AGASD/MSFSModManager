@@ -42,8 +42,14 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
 
 - `msfs-mod-manager`: launcher and CLI (`list`, `install FILE... [--replace]`).
 - `msfsmodmanager/core.py`: finding the sim, scanning, installing, removing, profiles.
-- `app.py`: the whole UI (one big file: Window, dialogs, the side menus `_with_side_menu` /
-  `_side_menu`, the screenshot hooks near the end).
+- The UI is split into modules (no circular imports; the tabs are mixins that `Window` inherits):
+  `app.py` (App, `main`, the `MLM_*` screenshot hooks, `Window` with header, refresh, removal,
+  profiles, Preferences, About), `liveries_tab.py`, `aircraft_tab.py`, `storage_tab.py`,
+  `addons_tab.py` (add-ons, Side Programs, Store, Conflicts, Health), `sidemenu.py`
+  (`_with_side_menu` / `_side_menu`), `widgets.py` (CSS, `THUMBS`, `pill`, `plural`, constants;
+  `ROW_THUMB_W/H` change at runtime, so use `widgets.ROW_THUMB_W`), `installdialog.py`
+  (InstallDialog, `ask_start_options`), `dialogs.py` (Help, Add Program, Installer, Picture).
+  Put new UI in the module of its tab; a new mixin module must not import `app`.
 - `aircraft.py`, `storage.py`, `store.py` (MSFS Store list), `convert.py` (2020→2024 livery
   converter + Revert), `ktx.py` (DDS→KTX2), `names.py` (rename), `pictures.py`, `companions.py`
   (exe.xml side programs), `installers.py` (Windows installers in the prefix), `help.py`

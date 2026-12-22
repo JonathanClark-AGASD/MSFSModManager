@@ -156,12 +156,8 @@ needs the internet. "Not signed" is common for small programs. A signature tells
 you who made a program, not that it is harmless, and a program run through Proton can usually reach
 your personal files, not just the sim's.
 
-Optional: VirusTotal. In Preferences, paste your own free API key (from virustotal.com). The app then
-sends only the file's SHA-256 fingerprint, never the file, and shows how many scanners flagged it.
-VirusTotal's free (public) API allows 4 lookups a minute and 500 a day, and is for personal,
-non-commercial use. "Never seen" does not mean clean, and "none flagged" does not mean safe. The key
-is stored in a file only you can read and is not part of a backup. The Flatpak needs network
-permission for this; if it doesn't have it, the field is switched off and says how to allow it.
+The app has no internet access, so it can't look the file up for you. If you're unsure about a
+program, check it on a site such as virustotal.com in your browser before you run it.
 
 ### Windows installers (`.exe`, `.msi`)
 

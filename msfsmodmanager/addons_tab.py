@@ -17,7 +17,6 @@ from . import companions  # noqa: E402
 from . import core  # noqa: E402
 from . import installers  # noqa: E402
 from . import signature  # noqa: E402
-from . import virustotal  # noqa: E402
 from . import names  # noqa: E402
 from . import store  # noqa: E402
 from .widgets import THUMBS, only2024_pill, pill, placeholder_picture, plural  # noqa: E402
@@ -82,8 +81,8 @@ class AddonsTabMixin:
         return dlg
 
     def _installer_checks(self, path):
-        """The signature and (if switched on) VirusTotal lines of the confirmation, filled in from a
-        worker thread so the window never waits."""
+        """The signature line of the confirmation, filled in from a worker thread so the window
+        never waits."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
 
         def line(text):
@@ -93,7 +92,7 @@ class AddonsTabMixin:
         zipped = path.lower().endswith(".zip")
         sig = line("Digital signature: not checked (the installer is inside a .zip)" if zipped
                    else "Digital signature: checking…")
-        vt = line("VirusTotal: checking…") if virustotal.available() else None
+
         def show(lab, text, bad=False):
             lab.set_label(text)
             if bad:
@@ -101,17 +100,10 @@ class AddonsTabMixin:
             return False
 
         def work():
-            try:
-                digest = virustotal.sha256(path)
-            except OSError:
-                digest = ""
-            if not zipped:
-                res = signature.check(path)
-                GLib.idle_add(show, sig, res.text(), res.status in ("altered",))
-            if vt is not None:
-                rep = virustotal.lookup(digest) if digest else virustotal.Report("error")
-                GLib.idle_add(show, vt, rep.text(), rep.status == "flagged")
-        threading.Thread(target=work, daemon=True).start()
+            res = signature.check(path)
+            GLib.idle_add(show, sig, res.text(), res.status == "altered")
+        if not zipped:
+            threading.Thread(target=work, daemon=True).start()
         return box
 
     def _build_addons_page(self):

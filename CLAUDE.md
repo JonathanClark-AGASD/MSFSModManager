@@ -21,6 +21,8 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
 - **Safety model**: the app refuses downloads that contain programs (exe, dll, scripts). Windows
   installers run only when the user picks one and confirms, and only while the sim is closed.
   No DRM/Store workarounds, no downloading add-ons from websites, no cracked add-ons.
+- **The app stays offline**: no `--share=network`, no features that need the internet. Opening a
+  link in the user's browser is fine.
 - **Clean-room**: build from file formats, never by reverse-engineering other managers (e.g.
   Leonardo's Maddog Manager).
 - The README and release notes disclose that the code was written with Claude. Keep that.

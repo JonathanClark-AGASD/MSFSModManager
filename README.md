@@ -181,11 +181,10 @@ a `.msi`, or a `.zip` that contains one; the app asks before running it.
 
 You can also drop an `.exe` or `.msi` on the window: it opens the same confirmation. The
 confirmation shows the file's digital signature (signer, and whether it was changed since; checked
-with `osslsigncode`, bundled in the Flatpak) and, if you add your own free VirusTotal API key in
-Preferences, what VirusTotal says about its SHA-256 (only the hash is sent). Neither means "safe":
+with `osslsigncode`, bundled in the Flatpak). A valid signature doesn't mean "safe":
 a program run there can change anything in the sim's Windows setup and can usually reach your
-personal files too. A program found inside an add-on is never offered to run. The lookup needs
-network permission, which the Flatpak doesn't have by default (see `docs/v0.6-ideas.md`).
+personal files too. A program found inside an add-on is never offered to run.
+The app itself has no network permission and works offline.
 The Flatpak needs permission to start programs outside its sandbox for this
 (`--talk-name=org.freedesktop.Flatpak`); it's granted in the manifest.
 

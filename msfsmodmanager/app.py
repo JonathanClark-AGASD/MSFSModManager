@@ -18,7 +18,6 @@ from . import core  # noqa: E402
 from . import installers  # noqa: E402
 from . import launcher  # noqa: E402
 from . import names  # noqa: E402
-from . import virustotal  # noqa: E402
 from .backup_dialogs import BackupDialog, RestoreDialog  # noqa: E402
 from .widgets import APP_ID, CSS, PROJECT_URL, THUMBS, plural, set_picture_size  # noqa: E402
 from .installdialog import InstallDialog, ask_start_options  # noqa: E402
@@ -544,36 +543,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
                                    subtitle=GLib.markup_escape_text(core.disabled_path(core.community2024_path())),
                                    subtitle_selectable=True))
         page.add(hold)
-        page.add(self._virustotal_group())
         prefs.add(page)
         prefs.present(self)
-
-    def _virustotal_group(self):
-        net = virustotal.network_allowed()
-        has = bool(virustotal.load_key())
-        desc = ("Optional. Before you run a Windows installer, ask VirusTotal about it. Only the file's "
-                "SHA-256 fingerprint is sent, never the file. You need your own free key from "
-                "virustotal.com (free keys: 4 lookups a minute, 500 a day, for personal use). "
-                "The key is kept in a file only you can read, and isn't included in a backup.")
-        if not net:
-            desc += ("\n\nSwitched off: this copy of the app isn't allowed to use the network. "
-                     f"To allow it, run: flatpak override --user --share=network {APP_ID}")
-        grp = Adw.PreferencesGroup(title="VirusTotal Lookup", description=GLib.markup_escape_text(desc))
-        row = Adw.PasswordEntryRow(title="API key (saved)" if has else "API key", sensitive=net,
-                                   show_apply_button=True)
-
-        def apply(r):
-            try:
-                virustotal.save_key(r.get_text())
-            except ValueError as e:
-                self.toast(str(e))
-                return
-            r.set_text("")
-            r.set_title("API key (saved)" if virustotal.load_key() else "API key")
-            self.toast("VirusTotal key saved" if virustotal.load_key() else "VirusTotal key removed")
-        row.connect("apply", apply)
-        grp.add(row)
-        return grp
 
     def after_restore(self):
         """Settings, names and pictures may all have changed: show them."""
@@ -691,10 +662,6 @@ class App(Adw.Application):
                 from . import signature
                 signature.check = lambda p, _f=fake: signature.Result(_f, "Example Software Ltd" if _f in
                                                                       ("valid", "untrusted") else "")
-            fvt = os.environ.get("MLM_FAKE_VT")           # none|flagged|unknown|limit|offline
-            if fvt:
-                virustotal.available = lambda: True
-                virustotal.lookup = lambda d, _s=fvt: virustotal.Report(_s, 3 if _s == "flagged" else 0, 70)
             win._confirm_installer(os.environ["MLM_CONFIRM_INSTALLER"])
         if os.environ.get("MLM_BACK_UP"):  # screenshot testing: a path saves a backup there
             dlg = BackupDialog(win)

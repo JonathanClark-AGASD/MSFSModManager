@@ -8,6 +8,7 @@ gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from . import batch  # noqa: E402
 from . import convert  # noqa: E402
 from . import core  # noqa: E402
 from . import names  # noqa: E402
@@ -31,6 +32,7 @@ class LiveriesTabMixin:
         self.all_status.add_css_class("dim-label")
         top.append(self.all_status)
         side, self.all_search = self._search_side("Search liveries", self._apply_all_search)
+        top.append(self._select_toggle())
         top.append(side)
         page.append(top)
         self.all_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
@@ -94,6 +96,7 @@ class LiveriesTabMixin:
                 row.set_visible(hit)
                 hits += hit
             grp.set_visible(hits > 0 and self.aircraft_filter in ("all", grp.aircraft))
+        self._rows_filtered("all")
 
     def livery_size(self, lv):
         """Space a livery takes: its whole package when the package holds only it, else its own
@@ -207,6 +210,7 @@ class LiveriesTabMixin:
             self.all_box.remove(child)
         groups = core.group_by_aircraft(self.liveries)
         self._groups = []
+        self._reset_picks("all")
         self._fill_livery_menu(groups)
         if not groups:
             self.all_box.append(Adw.StatusPage(icon_name="folder-download-symbolic", title="No liveries found",
@@ -232,6 +236,7 @@ class LiveriesTabMixin:
                     continue
                 row = self._row(lv, pkg)
                 row.livery = lv
+                self._pick_livery(row, lv, pkg)
                 grp.rows.append(row)
                 grp.add(row)
             grp.aircraft = ac
@@ -239,6 +244,7 @@ class LiveriesTabMixin:
             self._groups.append(grp)
             self.all_box.append(grp)
         self._apply_all_search()
+        self._picks_filled("all")
 
     def _pack_row(self, p, lvs):
         """A livery pack: switch, picture, rename and remove for the whole pack; opens to its liveries."""
@@ -246,6 +252,8 @@ class LiveriesTabMixin:
                               subtitle=GLib.markup_escape_text(
                                   f"Pack of {plural(len(lvs))} · {core.human_size(p.size)}  —  {p.name}"))
         exp.livery, exp.package, exp.children = None, p, []
+        # before the picture: an ExpanderRow puts prefixes in the order added
+        self._pickable("all", exp, batch.Item(p.path, p.title, p.size, package=p))
         pic = placeholder_picture(widgets.ROW_THUMB_W, widgets.ROW_THUMB_H, "row-thumb")
         pic.set_valign(Gtk.Align.CENTER)
         pic.set_margin_top(6)
@@ -281,7 +289,18 @@ class LiveriesTabMixin:
             r.livery = lv
             exp.add_row(r)
             exp.children.append(r)
+            self._pick_livery(r, lv, None, pack=p)
         return exp
+
+    def _pick_livery(self, row, lv, pkg, pack=None):
+        """Selectable when the row has a remove button: the same switch and removal as the row's."""
+        if lv.builtin or (not lv.enabled and pkg is None):
+            return
+        if not lv.enabled:                  # its trash button removes the package
+            item = batch.Item(lv.path, lv.name, pkg.size, package=pkg)
+        else:
+            item = batch.Item(lv.path, lv.name, self.livery_size(lv) or 0, package=pkg, livery=lv)
+        self._pickable("all", row, item, parent=pack.path if pack else None)
 
     def _package_switch(self, p, what="its package"):
         sw = Gtk.Switch(active=p.enabled, valign=Gtk.Align.CENTER,

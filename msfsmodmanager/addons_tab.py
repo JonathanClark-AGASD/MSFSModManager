@@ -13,6 +13,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, GLib, Gio, Gtk  # noqa: E402
 
 from . import airports  # noqa: E402
+from . import batch  # noqa: E402
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
 from . import installers  # noqa: E402
@@ -127,6 +128,7 @@ class AddonsTabMixin:
         self.addon_status.add_css_class("dim-label")
         bar.append(self.addon_status)
         side, self.addon_search = self._search_side("Search add-ons", self._apply_addon_filter)
+        bar.append(self._select_toggle())
         bar.append(side)
         page.append(bar)
         self.conflict_banner = Adw.Banner(button_label="Show Conflicts")
@@ -192,6 +194,7 @@ class AddonsTabMixin:
         self.addon_status.set_label(f"{on} enabled ({core.human_size(size_on)})"
                                     + (f" · {off} disabled" if off else ""))
         self._addon_groups = []
+        self._reset_picks("addons")
         for cat in core.CATEGORY_ORDER:
             if cat not in by_cat:
                 continue
@@ -202,6 +205,7 @@ class AddonsTabMixin:
                 row = self._addon_row(p)
                 grp.add(row)
                 grp.rows.append(row)
+                self._pickable("addons", row, batch.Item(p.path, p.title, p.size, package=p))
             self.addon_box.append(grp)
             self._addon_groups.append(grp)
         self._conflict_groups()
@@ -223,6 +227,7 @@ class AddonsTabMixin:
             self._addon_groups.append(grp)
         self._health_group()
         self._apply_addon_filter()
+        self._picks_filled("addons")
 
     def _programs_group(self):
         n = len(self.programs) + len(self.linux_programs)
@@ -458,6 +463,7 @@ class AddonsTabMixin:
                 banner.set_title(f"{n} airports are installed more than once. Duplicate airports cause "
                                  "scenery and GSX problems")
             banner.set_revealed(bool(n) and self.addon_filter != "Conflicts")
+        self._rows_filtered("addons")
 
     # ---------------- scenery conflicts (duplicate airports)
 

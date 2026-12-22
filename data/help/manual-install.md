@@ -205,6 +205,11 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
 - **Remove:** delete the package folder. Add-ons installed with a Windows installer may also have
   an uninstaller: run it the same way as the installer (`protontricks-launch --appid 2537590 …`).
 
+**Several at once:** in MSFS 24 Mod Manager, press **Select** on the Aircraft, Liveries or Add-ons
+tab, tick what you want (**Select All** ticks what the search and side menu are showing), then
+**Switch On**, **Switch Off** or **Remove…**. One **Undo** covers the lot. A livery pack is one tick;
+a single livery inside a pack can be removed but not switched. Press Escape to leave.
+
 ### Back up before a reinstall
 
 **Menu → Back Up…** in MSFS 24 Mod Manager saves its settings, profiles, renames, pictures and the

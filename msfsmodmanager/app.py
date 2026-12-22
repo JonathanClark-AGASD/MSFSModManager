@@ -13,6 +13,7 @@ from gi.repository import Adw, GLib, Gdk, Gio, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
 from . import backup  # noqa: E402
+from . import batch  # noqa: E402
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
 from . import installers  # noqa: E402
@@ -23,6 +24,7 @@ from .widgets import APP_ID, CSS, PROJECT_URL, THUMBS, plural, set_picture_size 
 from .installdialog import InstallDialog, ask_start_options  # noqa: E402
 from .dialogs import AddProgramDialog, HelpDialog  # noqa: E402
 from .sidemenu import SideMenuMixin  # noqa: E402
+from .select_tab import SelectMixin  # noqa: E402
 from .aircraft_tab import AircraftTabMixin  # noqa: E402
 from .storage_tab import StorageTabMixin  # noqa: E402
 from .addons_tab import AddonsTabMixin  # noqa: E402
@@ -31,12 +33,14 @@ from .liveries_tab import LiveriesTabMixin  # noqa: E402
 
 # ------------------------------------------------------------------ main window
 
-class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, LiveriesTabMixin, Adw.ApplicationWindow):
+class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, LiveriesTabMixin,
+             SelectMixin, Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="MSFS 24 Mod Manager", default_width=1180, default_height=780)
         self.liveries = []
         self.variant = "all"
         self.pending_removals = []
+        self._init_select()
         self.connect("close-request", self._on_close)
         GLib.timeout_add_seconds(10, self._watch_sim)
 
@@ -117,6 +121,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             child=choose)
         self.outer.add_named(self.setup_page, "setup")
         view.set_content(self.outer)
+        view.add_bottom_bar(self._build_select_bar())
         self.set_content(self.toasts)
 
         for name, cb in (("refresh", lambda *_: self.refresh()),
@@ -302,7 +307,10 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
                 self.pending_removals.remove(r)
                 self.toast(f"Restored {r.label}")
             except (core.InstallError, OSError) as e:
-                self.toast(f"Couldn't undo: {e}")
+                if isinstance(r, batch.Removed):
+                    self._report("Couldn't undo everything", str(e))
+                else:
+                    self.toast(f"Couldn't undo: {e}")
             self.refresh()
 
         def on_dismissed(*_):
@@ -599,6 +607,8 @@ class App(Adw.Application):
         if not self.props.active_window and core.community_path():
             threading.Thread(target=core.finish_leftover_removals, daemon=True).start()
         win = self.props.active_window or Window(self)
+        if os.environ.get("MLM_SIZE"):   # screenshot testing: window size, e.g. 700x700
+            win.set_default_size(*map(int, os.environ["MLM_SIZE"].split("x")))
         win.present()
         if self.page == "maddog":         # the old Maddog X tab: its liveries
             win.stack.set_visible_child_name("all")
@@ -692,6 +702,9 @@ class App(Adw.Application):
             win.confirm_remove_addon(p)
         if os.environ.get("MLM_AIRCRAFT"):  # screenshot testing
             win.select_livery_filter(os.environ["MLM_AIRCRAFT"])
+        if os.environ.get("MLM_SELECT"):  # screenshot testing: select mode, <n> ticked or "all"
+            GLib.timeout_add(1500, lambda: (win.select_for_screenshot(
+                os.environ["MLM_SELECT"], bool(os.environ.get("MLM_SELECT_ASK"))), False)[1])
         if self.pending:
             win.install(self.pending)
             self.pending = []

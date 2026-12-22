@@ -1203,8 +1203,8 @@ class Removal:
                 continue
             if permanent:
                 shutil.rmtree(held, ignore_errors=True)
-            elif not os.path.exists(orig) and not (self.relayout and os.path.exists(self.relayout)
-                                                   and orig.startswith(self.relayout + os.sep)):
+            elif os.path.isdir(os.path.dirname(orig)) and not os.path.exists(orig) and not (
+                    self.relayout and os.path.exists(self.relayout) and orig.startswith(self.relayout + os.sep)):
                 # put it back for an instant so the trash records where it really came from
                 os.rename(held, orig)
                 try:

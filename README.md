@@ -33,6 +33,8 @@ Every tab has a side menu on the left for what it lists.
   the menu.
 - **Search** on every tab: by livery name, registration, airline, package, aircraft or maker.
 - Each livery shows how much space it takes, with a total per aircraft.
+- **Select** (Aircraft, Liveries and Add-ons tabs): tick several, then switch them on, switch them
+  off or remove them together, with one confirmation and one Undo.
 - **Add-ons** tab: scenery, utilities and other add-ons that aren't aircraft or liveries, with a
   side menu for each kind, search, an on/off switch and a remove button. Under **With the sim**:
   **MSFS Store** lists what you have from the in-sim Marketplace (maker, made for 2020 or 2024, on

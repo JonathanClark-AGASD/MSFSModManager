@@ -8,6 +8,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import aircraft  # noqa: E402
+from . import batch  # noqa: E402
 from . import core  # noqa: E402
 from .widgets import pill, plural  # noqa: E402
 
@@ -26,6 +27,7 @@ class AircraftTabMixin:
         self.aircraft_status.set_valign(Gtk.Align.START)
         self.aircraft_status.set_margin_top(8)
         side, self.aircraft_search = self._search_side("Search aircraft", self._apply_aircraft_search)
+        bar.append(self._select_toggle())
         bar.append(side)
         page.append(bar)
         self.aircraft_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
@@ -47,6 +49,7 @@ class AircraftTabMixin:
         self.aircraft_status.set_label(f"{len(mine)} add-on · {len(stock)} stock"
                                        + (f" ({local} installed)" if local else ""))
         self._aircraft_rows = []
+        self._reset_picks("aircraft")
         self.aircraft_menu = self._side_menu(self.aircraft_menu_box, [
             {"key": "all", "label": "All aircraft", "icon": "mlm-airplane-symbolic", "count": len(mine) + len(stock)},
             {"key": "addon", "label": "Your add-ons", "icon": "mlm-addon-symbolic", "count": len(mine)},
@@ -79,6 +82,8 @@ class AircraftTabMixin:
             row.search_text = " ".join((a.package.title, a.package.creator, a.package.name)).lower()
             grp.add(row)
             self._aircraft_rows.append((grp, row))
+            p = a.package
+            self._pickable("aircraft", row, batch.Item(p.path, p.title, p.size, package=p))
         self.aircraft_box.append(grp)
         sgrp = Adw.PreferencesGroup(
             title=f"Stock Aircraft on This PC ({len(stock)})",
@@ -106,6 +111,7 @@ class AircraftTabMixin:
             sgrp.add(Adw.ActionRow(title="None found yet", subtitle="Fly a stock aircraft once and it appears here"))
         self.aircraft_box.append(sgrp)
         self._apply_aircraft_search()
+        self._picks_filled("aircraft")
 
     def _apply_aircraft_search(self):
         q = self._query(self.aircraft_search)
@@ -117,6 +123,7 @@ class AircraftTabMixin:
             groups[grp] = groups.get(grp, False) or hit
         for grp, any_hit in groups.items():
             grp.set_visible(any_hit or (not q and kind == "all"))
+        self._rows_filtered("aircraft")
 
     def show_liveries_for(self, a):
         folders = {f.upper() for f in a.folders}

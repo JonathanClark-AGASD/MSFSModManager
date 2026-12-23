@@ -69,6 +69,15 @@
     <category>Simulation</category>
   </categories>
   <releases>
+    <release version="0.6.1" date="2026-12-22" type="stable">
+      <description>
+        <p>Early build. Fixes for side programs:</p>
+        <ul>
+          <li>Launch starts a Windows program where it can see the running sim; with the Flatpak version of protontricks it never could</li>
+          <li>A program that needs no installing can be kept and added to Side Programs, instead of being deleted when it closes</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-22" type="stable">
       <description>
         <p>Early build. New in this version:</p>

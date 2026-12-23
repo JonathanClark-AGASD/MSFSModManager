@@ -1,5 +1,6 @@
 """GTK4 / libadwaita desktop app."""
 import os
+import subprocess
 import sys
 import threading
 import traceback
@@ -21,6 +22,7 @@ from . import installers  # noqa: E402
 from . import launcher  # noqa: E402
 from . import names  # noqa: E402
 from . import runlog  # noqa: E402
+from . import selfupdate  # noqa: E402
 from .backup_dialogs import BackupDialog, RestoreDialog  # noqa: E402
 from .widgets import APP_ID, CSS, PROJECT_URL, THUMBS, plural, set_picture_size  # noqa: E402
 from .installdialog import InstallDialog, ask_start_options  # noqa: E402
@@ -113,6 +115,11 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.banner = Adw.Banner()
         self.banner.connect("button-clicked", self.on_banner)
         view.add_top_bar(self.banner)
+        self.update_banner = Adw.Banner(title="Mod Manager was updated. Restart it to use the new version.",
+                                        button_label="Restart")
+        self.update_banner.connect("button-clicked", lambda *_: self.restart_app())
+        self.connect("notify::visible-dialog", lambda *_: self._check_updated())
+        view.add_top_bar(self.update_banner)
 
         self.stack.add_titled_with_icon(self._build_aircraft_page(), "aircraft", "Aircraft", "mlm-airplane-symbolic")
         self.stack.add_titled_with_icon(self._build_all_page(), "all", "Liveries", "mlm-list-symbolic")
@@ -379,7 +386,25 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.pending_removals.clear()
         return False
 
+    def _busy(self):
+        """An install, restore or other dialog is open, or the sim is still starting."""
+        return self.get_visible_dialog() is not None or self.launching is not None
+
+    def _check_updated(self):
+        self.update_banner.set_revealed(not self._busy() and selfupdate.updated())
+
+    def restart_app(self):
+        if self._busy():
+            return
+        try:
+            selfupdate.restart(APP_ID)
+        except (OSError, subprocess.SubprocessError):
+            self.toast("Couldn't restart: close the app and open it again")
+            return
+        self.close()        # as a normal close: pending removals are finished first
+
     def _watch_sim(self):
+        self._check_updated()
         if not getattr(self, "_legacy", None):
             self._update_banner()
         else:
@@ -717,6 +742,8 @@ class App(Adw.Application):
                 win.watch_start("Example Program", runlog.start(cmd))
                 return False
             GLib.timeout_add(500, fail)
+        if os.environ.get("MLM_UPDATED"):  # screenshot testing: the restart banner
+            win._check_updated()
         if os.environ.get("MLM_REVIEW"):  # screenshot testing: scripts|programs|aircraft|both|off
             from .installdialog import review_dialog
             kind = os.environ["MLM_REVIEW"]

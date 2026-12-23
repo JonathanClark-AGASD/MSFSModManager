@@ -215,6 +215,9 @@ added (newest first), and each tab remembers its choice. Grouping stays as it is
 installed is tagged **New** for 7 days. For anything you copied in yourself, "date added" is the
 folder's date when the app first saw it.
 
+**Keyboard:** **Ctrl+F** searches the tab you're on, **Ctrl+O** opens Install and **Ctrl+1** to
+**Ctrl+4** switch tabs. **Ctrl+?** (or Menu → Keyboard Shortcuts) lists them all.
+
 ### Back up before a reinstall
 
 **Menu → Back Up…** in MSFS 24 Mod Manager saves its settings, profiles, renames, pictures and the

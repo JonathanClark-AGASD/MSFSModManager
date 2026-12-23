@@ -264,6 +264,26 @@ class HelpDialog(Adw.Dialog):
         return box
 
 
+SHORTCUTS = (
+    ("General", (("Search this tab", "<Control>f"), ("Install downloads", "<Control>o"),
+                 ("Refresh", "F5 <Control>r"), ("Preferences", "<Control>comma"), ("Help", "F1"),
+                 ("Keyboard shortcuts", "<Control>question"))),
+    ("Tabs", (("Aircraft", "<Control>1"), ("Liveries", "<Control>2"), ("Add-ons", "<Control>3"),
+              ("Storage", "<Control>4"))),
+    ("Selecting", (("Stop selecting", "Escape"),)),
+)
+
+
+def shortcuts_dialog():
+    dlg = Adw.ShortcutsDialog()
+    for title, items in SHORTCUTS:
+        section = Adw.ShortcutsSection(title=title)
+        for label, accel in items:
+            section.add(Adw.ShortcutsItem.new(label, accel))
+        dlg.add(section)
+    return dlg
+
+
 class InstallerDialog(InstallDialog):
     """Runs a Windows installer in the MSFS prefix and shows what it prints."""
 

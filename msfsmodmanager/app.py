@@ -23,7 +23,7 @@ from . import names  # noqa: E402
 from .backup_dialogs import BackupDialog, RestoreDialog  # noqa: E402
 from .widgets import APP_ID, CSS, PROJECT_URL, THUMBS, plural, set_picture_size  # noqa: E402
 from .installdialog import InstallDialog, ask_start_options  # noqa: E402
-from .dialogs import AddProgramDialog, HelpDialog  # noqa: E402
+from .dialogs import AddProgramDialog, HelpDialog, shortcuts_dialog  # noqa: E402
 from .sidemenu import SideMenuMixin  # noqa: E402
 from .select_tab import SelectMixin  # noqa: E402
 from .aircraft_tab import AircraftTabMixin  # noqa: E402
@@ -33,6 +33,9 @@ from .liveries_tab import LiveriesTabMixin  # noqa: E402
 
 
 # ------------------------------------------------------------------ main window
+
+TABS = ("aircraft", "all", "addons", "storage")   # in the header's order: Ctrl+1 to 4
+
 
 class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, LiveriesTabMixin,
              SelectMixin, Adw.ApplicationWindow):
@@ -87,6 +90,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         menu.append("Open Community Folder", "win.open-community")
         menu.append("Back Up…", "win.back-up")
         menu.append("Restore…", "win.restore")
+        if hasattr(Adw, "ShortcutsDialog"):   # libadwaita 1.8
+            menu.append("Keyboard Shortcuts", "win.shortcuts")
         menu.append("Help", "win.help")
         menu.append("About MSFS 24 Mod Manager", "win.about")
         hb.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu"))
@@ -138,7 +143,12 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
                          ("preferences", lambda *_: self.show_preferences()),
                          ("back-up", lambda *_: BackupDialog(self).present(self)),
                          ("restore", lambda *_: RestoreDialog(self).present(self)),
-                         ("run-installer", lambda *_: self.run_installer())):
+                         ("run-installer", lambda *_: self.run_installer()),
+                         ("shortcuts", lambda *_: self._shortcut(lambda: shortcuts_dialog().present(self))),
+                         ("install", lambda *_: self._shortcut(lambda: self.on_add())),
+                         ("search", lambda *_: self._shortcut(self.focus_search)),
+                         *((f"tab-{n}", lambda *_, p=page: self._shortcut(
+                             lambda: self.stack.set_visible_child_name(p))) for n, page in enumerate(TABS, 1))):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", cb)
             self.add_action(act)
@@ -155,6 +165,17 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         last = backup.last_restore()
         if last and last[2]:
             self.toast("A restore was interrupted. Undo it under Menu → Restore…")
+
+    # ---------------- keyboard shortcuts
+
+    def _shortcut(self, fn):
+        """Shortcuts for the main window: not behind a dialog, or before the sim is found."""
+        if self.get_visible_dialog() is None and self.outer.get_visible_child_name() == "app":
+            fn()
+
+    def focus_search(self):
+        {"aircraft": self.aircraft_search, "all": self.all_search, "addons": self.addon_search,
+         "storage": self.storage_search}[self.stack.get_visible_child_name()].grab_focus()
 
     # ---------------- data
 
@@ -605,6 +626,11 @@ class App(Adw.Application):
         self.set_accels_for_action("win.preferences", ["<Control>comma"])
         self.set_accels_for_action("win.help", ["F1"])
         self.set_accels_for_action("win.refresh", ["F5", "<Control>r"])
+        self.set_accels_for_action("win.install", ["<Control>o"])
+        self.set_accels_for_action("win.search", ["<Control>f"])
+        self.set_accels_for_action("win.shortcuts", ["<Control>question", "<Control>slash"])
+        for n in range(1, len(TABS) + 1):
+            self.set_accels_for_action(f"win.tab-{n}", [f"<Control>{n}", f"<Control>KP_{n}"])
         css = Gtk.CssProvider()
         css.load_from_data(CSS, -1)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
@@ -628,6 +654,12 @@ class App(Adw.Application):
             GLib.timeout_add(1200, lambda: (win.install_button.popup(), False)[1])
         if os.environ.get("MLM_VARIANT"):  # screenshot testing: a Maddog variant filter
             win.select_livery_filter(f"{core.MADDOG_AIRCRAFT}|{os.environ['MLM_VARIANT']}")
+        if os.environ.get("MLM_ACTION"):  # screenshot testing: window actions (what shortcuts run)
+            def act(names=os.environ["MLM_ACTION"].split(",")):
+                for name in names:
+                    win.activate_action(f"win.{name}", None)
+                return False
+            GLib.timeout_add(1500, act)
         if os.environ.get("MLM_PREFS"):  # screenshot testing
             win.show_preferences()
         if os.environ.get("MLM_MADDOG_SETTINGS"):  # screenshot testing

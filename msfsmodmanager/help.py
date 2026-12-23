@@ -89,3 +89,30 @@ def parse(text):
 def load(path=GUIDE):
     with open(path, encoding="utf-8") as fh:
         return parse(fh.read())
+
+
+# error text → the Help page (its sidebar label) that explains it
+TOPICS = (
+    (r"no livery or package was found|drop a \.zip|could not extract|no tool available to open",
+     "2. Unpack the download"),
+    (r"contains programs or scripts|a program was left in the download", "Scripts and programs inside a download"),
+    (r"Community folder not found", "1. Find your Community folder"),
+    (r"no \.exe or \.msi installer|choose a Windows installer|Proton prefix wasn't found|"
+     r"protontricks nor MSFS's Proton", "Windows installers (.exe, .msi)"),
+)
+
+
+def topic_for(message):
+    """The Help page for an error message, or ""."""
+    return next((page for rx, page in TOPICS if re.search(rx, message)), "")
+
+
+def label(heading):
+    """A heading as the Help sidebar shows it: without Markdown marks."""
+    return html.unescape(re.sub(r"<[^>]+>", "", inline(heading)))
+
+
+def labels(path=GUIDE):
+    _, _, sections = load(path)
+    return [label(n) for n, _ in sections] + [html.unescape(re.sub(r"<[^>]+>", "", v))
+                                               for _, blocks in sections for k, v in blocks if k == "h"]

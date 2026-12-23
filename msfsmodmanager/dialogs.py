@@ -123,7 +123,7 @@ class AddProgramDialog(Adw.Dialog):
 class HelpDialog(Adw.Dialog):
     """The manual-install guide, a page per section, with this PC's own folder paths first."""
 
-    def __init__(self, win):
+    def __init__(self, win, page=""):
         super().__init__(title="Help", content_width=940, content_height=680)
         self.win = win
         try:
@@ -170,7 +170,8 @@ class HelpDialog(Adw.Dialog):
         self.content_page = Adw.NavigationPage(title="Installing add-ons by hand", child=self.content)
         split.set_content(self.content_page)
         self.set_child(split)
-        self.listbox.select_row(self.listbox.get_row_at_index(0))
+        index = next((i for i, (name, _, _) in enumerate(self.pages) if helpdoc.label(name) == page), 0)
+        self.listbox.select_row(self.listbox.get_row_at_index(index))
 
     def _on_row(self, _lb, row):
         if row is None:
@@ -300,6 +301,7 @@ class InstallerDialog(InstallDialog):
         name = os.path.basename(self.source)
         if not self.prefix:
             self.log("✘ The MSFS 2024 Proton prefix wasn't found. Start the sim once from Steam first.")
+            self.offer_help("Proton prefix wasn't found")
             self.failed.append(name)
             GLib.idle_add(self._finished)
             return
@@ -309,6 +311,7 @@ class InstallerDialog(InstallDialog):
             found = installers.stage(self.source, self.prefix)
         except (core.InstallError, OSError) as e:
             self.log(f"✘ {e}")
+            self.offer_help(str(e))
             self.failed.append(name)
             GLib.idle_add(self._finished)
             return

@@ -17,6 +17,7 @@ from . import airports  # noqa: E402
 from . import batch  # noqa: E402
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
+from . import help as helpdoc  # noqa: E402
 from . import installers  # noqa: E402
 from . import runlog  # noqa: E402
 from . import signature  # noqa: E402
@@ -62,6 +63,8 @@ class AddonsTabMixin:
         if not how[0]:
             dlg = Adw.AlertDialog(heading="Can't run installers yet", body=how[1])
             dlg.add_response("ok", "OK")
+            dlg.add_response("help", "Open Help")
+            dlg.connect("response", lambda _d, r: r == "help" and self.show_help(helpdoc.topic_for(how[1])))
             dlg.present(self)
             return
         label = {"protontricks": "protontricks", "protontricks-flatpak": "protontricks (Flatpak)",

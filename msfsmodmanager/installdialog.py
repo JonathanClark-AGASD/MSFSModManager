@@ -12,6 +12,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import convert  # noqa: E402
 from . import core  # noqa: E402
+from . import help as helpdoc  # noqa: E402
 from .widgets import details_expander  # noqa: E402
 
 
@@ -44,7 +45,7 @@ class InstallDialog(Adw.Dialog):
         self.tv = tv
         sw = Gtk.ScrolledWindow(child=tv, vexpand=True)
         view.set_content(sw)
-        self.view = view
+        self.view, self.help_button, self.help_topics = view, None, []
         self.set_child(view)
         self.set_can_close(False)
         threading.Thread(target=self._run, daemon=True).start()
@@ -55,6 +56,23 @@ class InstallDialog(Adw.Dialog):
         for side in ("start", "end", "bottom", "top"):
             getattr(box, f"set_margin_{side}")(12)
         self.view.add_bottom_bar(box)
+        return False
+
+    def offer_help(self, message):
+        """A button to the Help page about this error, if there is one (from any thread)."""
+        topic = helpdoc.topic_for(message)
+        if topic:
+            GLib.idle_add(self._add_help, topic)
+
+    def _add_help(self, topic):
+        if topic in self.help_topics:
+            return False
+        self.help_topics.append(topic)
+        button = Gtk.Button(label=f"Help: {topic.split('. ', 1)[-1]}", halign=Gtk.Align.CENTER,
+                            margin_top=8, margin_bottom=8)
+        button.connect("clicked", lambda *_: self.win.show_help(topic, self))
+        self.view.add_bottom_bar(button)
+        self.help_button = button
         return False
 
     def log(self, msg):
@@ -106,6 +124,7 @@ class InstallDialog(Adw.Dialog):
             except core.InstallError as e:
                 self.failed.append(name)
                 self.log(f"✘ {e}")
+                self.offer_help(str(e))
             except Exception as e:  # keep the app alive, show what happened
                 self.failed.append(name)
                 self.log(f"✘ Unexpected error: {e}")

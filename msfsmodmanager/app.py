@@ -147,7 +147,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         for name, cb in (("refresh", lambda *_: self.refresh()),
                          ("open-community", self.on_open_community),
                          ("about", self.on_about),
-                         ("help", lambda *_: HelpDialog(self).present(self)),
+                         ("help", lambda *_: self.show_help()),
                          ("preferences", lambda *_: self.show_preferences()),
                          ("back-up", lambda *_: BackupDialog(self).present(self)),
                          ("restore", lambda *_: RestoreDialog(self).present(self)),
@@ -273,6 +273,9 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
                 "Couldn't open Steam to start MSFS. Check that Steam is installed and opens steam:// links.",
                 text), False)[1])
         threading.Thread(target=work, daemon=True).start()
+
+    def show_help(self, page="", parent=None):
+        HelpDialog(self, page).present(parent or self)
 
     def _update_banner(self):
         self._update_play()
@@ -759,6 +762,15 @@ class App(Adw.Application):
             suggested = companions.default_args(exe)
             ask_start_options(win, f"Add {os.path.splitext(os.path.basename(exe))[0]}?", "Add",
                               suggested, suggested, lambda _args: None)
+        if os.environ.get("MLM_INSTALL"):  # screenshot testing: install a download (scratch sims only)
+            GLib.timeout_add(500, lambda: (win.install([os.environ["MLM_INSTALL"]]), False)[1])
+        if os.environ.get("MLM_INSTALL_HELP"):  # screenshot testing: …then press its Help button
+            def press():
+                button = getattr(win.get_visible_dialog(), "help_button", None)
+                if button:
+                    button.emit("clicked")
+                return False
+            GLib.timeout_add(1800, press)
         if os.environ.get("MLM_FAILURE"):  # screenshot testing: a really failing host program
             def fail():
                 cmd = installers.host_cmd(["sh", "-c", 'echo "Starting the program in $HOME/Example"; '

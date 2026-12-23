@@ -47,16 +47,16 @@ class JoinSimTests(unittest.TestCase):
         os.makedirs(files + "/bin")
         os.makedirs(self.d + "/bin")
         fake = files + "/lib/wine/x86_64-unix/wine-preloader"
-        shutil.copy2(os.path.realpath(shutil.which("sleep")), fake)
+        shutil.copy2(os.path.realpath(shutil.which("bash")), fake)
         for path, text in ((files + "/bin/wine", 'pwd; echo "$ODD|$WINESERVERSOCKET|$OUTSIDE"; printf "[%s]" "$@"; exit 7'),
                            (self.d + "/bin/nsenter", 'shift 5; exec "$@"')):
             with open(path, "w") as fh:
                 fh.write("#!/bin/sh\n" + text + "\n")
             os.chmod(path, 0o755)
-        sim = subprocess.Popen(["sleep", "30"], executable=fake,
+        sim = subprocess.Popen(["bash", "-c", "read _"], executable=fake, stdin=subprocess.PIPE,
                                env={"PATH": os.environ["PATH"], "ODD": "a b\n$(x)", "WINESERVERSOCKET": "9"})
-        self.addCleanup(sim.wait)
-        self.addCleanup(sim.kill)
+        self.addCleanup(sim.communicate)        # closes its input, which ends it
+        self.assertIsNone(sim.poll())
         cmd, cwd = companions.launch_command(self.prog, self.community, sim=str(sim.pid))
         env = dict(os.environ, PATH=self.d + "/bin:" + os.environ["PATH"], OUTSIDE="1")
         r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)

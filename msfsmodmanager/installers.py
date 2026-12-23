@@ -164,6 +164,78 @@ def start(installer, prefix, how=None):
                             stderr=subprocess.STDOUT, text=True, errors="replace")
 
 
+# ---- portable programs: an .exe that is the whole program, and installs nothing
+
+SKIP_TOP = {"windows", "users", "programdata", "program files", "program files (x86)"}
+PROGRAMS_REL = "drive_c/users/steamuser/AppData/Local/Programs"
+
+
+def snapshot(prefix, community=None):
+    """What an installer would change: the programs in the prefix and the add-ons in Community, each
+    with its date and size. Two equal snapshots mean that nothing was installed in between."""
+    c = os.path.join(prefix, "drive_c")
+    data = os.path.join(c, "users", "steamuser", "AppData")
+    roots = [os.path.join(c, "Program Files"), os.path.join(c, "Program Files (x86)"),
+             os.path.join(data, "Local"), os.path.join(data, "Roaming")]
+    try:
+        roots += [e.path for e in os.scandir(c) if e.is_dir(follow_symlinks=False)
+                  and e.name.lower() not in SKIP_TOP]
+    except OSError:
+        pass
+    seen = set()
+
+    def note(path):
+        try:
+            st = os.stat(path)
+            seen.add((path, st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    for root in roots:
+        base = root.count(os.sep)
+        for d, dirs, files in os.walk(root):
+            # Temp holds what running programs unpack; the sim's own folder is huge and looked at below
+            dirs[:] = [] if d.count(os.sep) - base >= 4 else [
+                x for x in dirs if x.lower() not in ("temp", "microsoft flight simulator 2024")]
+            for f in files:
+                if f.lower().endswith(".exe"):
+                    note(os.path.join(d, f))
+    if community:
+        try:
+            for e in os.scandir(community):
+                note(e.path)
+                note(os.path.join(e.path, "layout.json"))
+        except OSError:
+            pass
+    return seen
+
+
+def is_portable(exe, before, after):
+    """True if the program that ran looks like the whole program: it changed nothing and isn't
+    named like an installer."""
+    name = os.path.basename(exe).lower()
+    return name.endswith(".exe") and before == after and not re.search(r"setup|install|update|redist", name)
+
+
+def keep(exe, prefix):
+    """Move a staged portable program, with the files that came with it, to where programs are
+    installed. Over an older copy, files that aren't in the new one (its settings) stay. Returns the
+    path of the program there."""
+    staging = os.path.join(prefix, STAGING_REL)
+    folder = os.path.join(staging, os.path.relpath(exe, staging).split(os.sep)[0])
+    rel = os.path.relpath(exe, folder)
+    dest = os.path.join(prefix, PROGRAMS_REL, os.path.splitext(os.path.basename(exe))[0].strip(" ."))
+    new = os.path.join(dest, rel)
+    if os.path.lexists(dest):
+        if not os.path.isfile(new):
+            raise core.InstallError(f"there is already another program in {os.path.basename(dest)}")
+        shutil.copytree(folder, dest, dirs_exist_ok=True)
+        shutil.rmtree(folder, ignore_errors=True)
+    else:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.move(folder, dest)
+    return new
+
+
 def cleanup(prefix):
     shutil.rmtree(os.path.join(prefix, STAGING_REL), ignore_errors=True)
 

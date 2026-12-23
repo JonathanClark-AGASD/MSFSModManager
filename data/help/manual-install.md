@@ -185,6 +185,14 @@ protontricks-launch --appid 2537590 ~/Downloads/Setup.exe
 MSFS 24 Mod Manager does the same thing from the arrow next to **Install…** → **Run Windows
 Installer…** (and picks protontricks or the sim's Proton for you).
 
+### Programs that need no installing
+
+Some programs (MSFS Pop Out Panel Manager, for one) have no installer: the `.exe` you download is the
+whole program. If one runs through **Run Windows Installer…** and installs nothing, the app asks
+whether to keep it. **Keep and Add** moves it to the sim's Windows setup, in
+`C:\users\steamuser\AppData\Local\Programs`, and lists it under **Add-ons → Side Programs**, where
+**Launch** starts it. It doesn't start with MSFS until you switch it on.
+
 ### Add-ons with a companion program
 
 Some add-ons install a Windows program that runs *alongside* the sim (FSUIPC, Navigraph Simlink,

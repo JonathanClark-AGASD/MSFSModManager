@@ -110,6 +110,7 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   removal dialog), `MLM_SIZE=<w>x<h>` (window size), `MLM_SORT=name|size|date` (every tab's sort order, not saved), `MLM_ACTION=<name,…>` (run window
   actions as their shortcuts would: `shortcuts`, `search`, `tab-1`…`tab-4`), `MLM_BACK_UP=1|<file to save>`, `MLM_RESTORE=1|<backup>`
   (with `MLM_RESTORE_NOW=ask|go`; `go` restores, so scratch sims only), `MLM_ADD_PROGRAM=1`, `MLM_PROGRAM_OPTIONS=<exe path>`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,
+  `MLM_KEEP_PROGRAM=<exe name>` (the Keep this program? question; don't answer it),
   `MLM_ADDON_FILTER=Conflicts` (duplicate airports), `MLM_KEEP=<package or Store id>` (Keep This
   One on a conflict: it switches add-ons off, so scratch sims only).
 - Popovers (menus) don't show in screenshots. Look at every shot before calling UI work done.

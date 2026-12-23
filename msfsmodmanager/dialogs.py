@@ -294,6 +294,7 @@ class InstallerDialog(InstallDialog):
         self.source, self.how = source, how
         self.prefix = core.find_prefix()
         self.before = sorting.folders()
+        self.kept = ""
         super().__init__(win, [])
         self.set_title("Windows Installer")
 
@@ -351,7 +352,10 @@ class InstallerDialog(InstallDialog):
             self.log(f"If it asks where MSFS 2024's Community folder is:\n  {where}")
         self.log("")
         tail = deque(maxlen=runlog.LINES)      # everything, Wine's own lines included
+        portable = False
+        community = core.community_path()
         try:
+            before = installers.snapshot(self.prefix, community)
             proc = installers.start(exe, self.prefix, self.how)
             for line in proc.stdout:
                 line = line.rstrip()
@@ -360,7 +364,10 @@ class InstallerDialog(InstallDialog):
                 if line and not line.startswith(("wine: ", "fsync:", "esync:", "pressure-vessel")):
                     self.log(line[:300])
             rc = proc.wait()
-            if rc == 0:
+            portable = installers.is_portable(exe, before, installers.snapshot(self.prefix, community))
+            if portable:
+                self.log(f"• {name} ran, but installed nothing.")
+            elif rc == 0:
                 self.log("✔ The installer finished.")
                 self.ok.append(name)
             else:
@@ -371,7 +378,50 @@ class InstallerDialog(InstallDialog):
             self.log(f"✘ {e}")
             self.failed.append(name)
         finally:
-            installers.cleanup(self.prefix)
+            if not portable:
+                installers.cleanup(self.prefix)
+        GLib.idle_add(self.offer_keep if portable else self._finished, *([exe] if portable else []))
+
+    def offer_keep(self, exe):
+        """The program ran from a temporary copy and installed nothing: keep it, or delete the copy."""
+        title = os.path.splitext(os.path.basename(exe))[0]
+        dlg = Adw.AlertDialog(
+            heading="Keep this program?",
+            body=f"{title} ran, but didn't install anything. It's probably a program that needs no "
+                 "installing.\n\nKeep it, and you can start it from Add-ons → Side Programs. Otherwise the "
+                 "app deletes its temporary copy; your download stays where it is.")
+        dlg.add_response("no", "Don't Keep")
+        dlg.add_response("keep", "Keep and Add")
+        dlg.set_response_appearance("keep", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("keep")
+        dlg.set_close_response("no")
+
+        def on_resp(_d, resp):
+            if resp == "keep":
+                threading.Thread(target=self._keep, args=(exe, title), daemon=True).start()
+            else:
+                installers.cleanup(self.prefix)
+                self.log("Not kept: the temporary copy was deleted.")
+                self._finished()
+        dlg.connect("response", on_resp)
+        dlg.present(self)
+        return False
+
+    def _keep(self, exe, title):
+        try:
+            new = installers.keep(exe, self.prefix)
+            self.log(f"✔ Kept in {companions.to_windows(new)}")
+            self.kept = title
+            if not any(p.path.lower() == companions.to_windows(new).lower() for p in companions.read()):
+                if core.sim_running():
+                    raise core.InstallError("MSFS is running. Close it, then use Add Program… in Side Programs")
+                companions.add(title, new, companions.default_args(new), enabled=False)
+            self.log("✔ It's in Add-ons → Side Programs. Launch starts it; its switch makes it start with MSFS.")
+            self.ok.append(title)
+        except (core.InstallError, OSError) as e:
+            self.log(f"✘ {e}")
+            self.failed.append(title)
+        installers.cleanup(self.prefix)
         GLib.idle_add(self._finished)
 
     def _finished(self):
@@ -383,7 +433,10 @@ class InstallerDialog(InstallDialog):
         self.set_title("Installer finished" if self.ok else "Installer closed")
         sorting.record(sorting.folders() - self.before)
         self.win.refresh()
-        if self.ok:
+        if self.kept and self.ok:
+            self.set_title("Program added")
+            self.win.toast(f"{self.kept} is in Add-ons → Side Programs")
+        elif self.ok:
             self.win.toast("Installer finished. Anything it added to Community is listed now.")
         return False
 

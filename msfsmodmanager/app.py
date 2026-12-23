@@ -26,7 +26,7 @@ from . import selfupdate  # noqa: E402
 from .backup_dialogs import BackupDialog, RestoreDialog  # noqa: E402
 from .widgets import APP_ID, CSS, PROJECT_URL, THUMBS, plural, set_picture_size  # noqa: E402
 from .installdialog import InstallDialog, ask_start_options  # noqa: E402
-from .dialogs import AddProgramDialog, HelpDialog, failure_dialog, shortcuts_dialog  # noqa: E402
+from .dialogs import AddProgramDialog, HelpDialog, InstallerDialog, failure_dialog, shortcuts_dialog  # noqa: E402
 from .sidemenu import SideMenuMixin  # noqa: E402
 from .select_tab import SelectMixin  # noqa: E402
 from .aircraft_tab import AircraftTabMixin  # noqa: E402
@@ -769,6 +769,8 @@ class App(Adw.Application):
                               suggested, suggested, lambda _args: None)
         if os.environ.get("MLM_INSTALL"):  # screenshot testing: install a download (scratch sims only)
             GLib.timeout_add(500, lambda: (win.install([os.environ["MLM_INSTALL"]]), False)[1])
+        if os.environ.get("MLM_KEEP_PROGRAM"):  # screenshot testing: the question only, nothing is kept
+            GLib.timeout_add(500, lambda: (InstallerDialog.offer_keep(win, os.environ["MLM_KEEP_PROGRAM"]), False)[1])
         if os.environ.get("MLM_INSTALL_HELP"):  # screenshot testing: …then press its Help button
             def press():
                 button = getattr(win.get_visible_dialog(), "help_button", None)

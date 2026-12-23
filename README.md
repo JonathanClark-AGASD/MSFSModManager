@@ -186,7 +186,8 @@ Some add-ons only come as Windows installers (Navigraph, FSUIPC, PMDG, Orbx and 
 **Run Windows Installer…** (the arrow next to Install…, or the menu) runs one inside MSFS 2024's own Proton
 prefix, the same Windows setup the sim runs in, so it installs where the sim expects. It uses
 `protontricks` when it's installed, otherwise the Proton build Steam uses for MSFS. Pick a `.exe`,
-a `.msi`, or a `.zip` that contains one; the app asks before running it.
+a `.msi`, or a `.zip` that contains one; the app asks before running it. If the program ran but installed
+nothing (some are a single `.exe` with no installer), the app offers to keep it under Side Programs.
 
 You can also drop an `.exe` or `.msi` on the window: it opens the same confirmation. The
 confirmation shows the file's digital signature (signer, and whether it was changed since; checked

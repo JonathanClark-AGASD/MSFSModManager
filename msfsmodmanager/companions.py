@@ -291,7 +291,7 @@ def set_args(index, args, community=None):
     _save(root, community)
 
 
-def add(name, linux_path, args="", community=None):
+def add(name, linux_path, args="", community=None, enabled=True):
     win = to_windows(linux_path, community)
     if not win.lower().endswith(".exe"):
         raise core.InstallError("pick a program (.exe)")
@@ -300,7 +300,7 @@ def add(name, linux_path, args="", community=None):
         raise core.InstallError("that program is already in the list")
     a = ET.SubElement(root, "Launch.Addon")
     ET.SubElement(a, "Name").text = name.strip() or os.path.splitext(os.path.basename(linux_path))[0]
-    ET.SubElement(a, "Disabled").text = "False"
+    ET.SubElement(a, "Disabled").text = "False" if enabled else "True"
     ET.SubElement(a, "Path").text = win
     if args.strip():
         ET.SubElement(a, "CommandLine").text = args.strip()

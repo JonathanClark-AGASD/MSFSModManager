@@ -54,6 +54,9 @@ def clean(text, private=()):
     """Text fit to show and copy: the home folder reads ~ and `private` names are hidden."""
     home = os.path.expanduser("~")
     homes = {home, os.path.realpath(home)}
+    # Atomic desktops: the host may say /home/you where the sandbox says /var/home/you, or the reverse
+    homes |= {h[4:] for h in homes if h.startswith("/var/home/")}
+    homes |= {"/var" + h for h in homes if h.startswith("/home/")}
     for h in sorted(homes, key=len, reverse=True):
         if len(h) > 1:
             for form in (h, h.replace("/", "\\"), h.replace("/", "\\\\")):

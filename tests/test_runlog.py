@@ -48,6 +48,10 @@ class RunLogTest(unittest.TestCase):
                                ["SecretTag"])
         self.assertEqual(got, "~/a Z:~\\b /home/someone-else … red")
 
+    def test_clean_knows_both_home_spellings(self):
+        with mock.patch.dict(os.environ, {"HOME": "/var/home/someone"}):
+            self.assertEqual(runlog.clean("/home/someone/a /var/home/someone/b"), "~/a ~/b")
+
     def test_details(self):
         self.assertIn("Exit code 1", runlog.details(1, ""))
         self.assertIn("printed nothing", runlog.details(1, ""))

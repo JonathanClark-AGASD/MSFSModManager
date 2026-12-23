@@ -355,7 +355,10 @@ class AddonsTabMixin:
         except (core.InstallError, OSError) as e:
             self.toast(f"Couldn't start {prog.name}: {e}")
             return
-        self.toast(f"Starting {prog.name}… (it can take a few seconds to appear)")
+        if prog.linux or core.sim_running():
+            self.toast(f"Starting {prog.name}… (it can take a few seconds to appear)")
+        else:
+            self.toast(f"Starting {prog.name}… To connect to MSFS, launch it again once the sim is running")
         button.set_sensitive(False)                 # one click, one copy
         GLib.timeout_add_seconds(8, lambda: (button.set_sensitive(True), False)[1])
 

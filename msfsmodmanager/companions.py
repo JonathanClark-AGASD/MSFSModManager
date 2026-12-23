@@ -346,15 +346,56 @@ def suggestions(community=None, limit=40):
 
 
 
-def launch_command(prog, community=None, how=None):
-    """The command that starts a side program in the sim's Proton prefix (as MSFS would)."""
+# Start a program beside the running sim. Sharing the prefix isn't enough to see MSFS: protontricks'
+# Flatpak has its own /tmp, so it starts a second Windows session, and a program in another container
+# than the sim's Wine server can't read process details (some then fail while starting). So enter the
+# sim's own container, as its user, with the sim's environment, less what belongs to that one process.
+# $1: the sim's process; $2: the program; the rest: its arguments.
+JOIN_SIM = r"""
+pid=$1 exe=$2; shift 2
+fail() { echo "$1. Switch it on in Side Programs instead: MSFS then starts it the next time." >&2; exit 1; }
+wine=$(readlink "/proc/$pid/exe") || fail "The running sim couldn't be read"
+wine=${wine%%/lib*/wine/*}/bin/wine
+vars=()
+while IFS= read -r -d '' v; do
+  case $v in
+    WINESERVERSOCKET=*|WINEPRELOADRESERVE=*|WINELOADER*=*|WINEDATADIR=*|WINEBUILDDIR=*) ;;
+    [A-Za-z_]*=*) vars+=("$v") ;;
+  esac
+done < "/proc/$pid/environ"
+enter=(nsenter -t "$pid" -U -m --preserve-credentials)
+"${enter[@]}" test -x "$wine" || fail "The program couldn't be started beside the running sim"
+exec "${enter[@]}" env -i "${vars[@]}" sh -c 'cd "$1" && shift && exec "$@"' sh "${exe%/*}" "$wine" "$exe" "$@"
+"""
+
+
+def sim_pid():
+    """The running sim's process number on the real system, or ''."""
+    from . import installers
+    try:
+        r = subprocess.run(installers.host_cmd(["pgrep", "-o", "-f", "--",
+                                                r'^"?[A-Za-z]:.*[\\/]FlightSimulator2024\.exe']),
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    pid = r.stdout.strip()
+    return pid if r.returncode == 0 and pid.isdigit() else ""
+
+
+def launch_command(prog, community=None, how=None, sim=""):
+    """The command that starts a side program in the sim's Proton prefix (as MSFS would). sim is the
+    running sim's process number: the program then joins its Windows session."""
     from . import installers
     exe = to_linux(prog.path, community)
     if not exe:
         raise core.InstallError(f"{prog.path} wasn't found in the sim's Windows setup")
     prefix = os.path.dirname(drive_c(community))
     # --watch-bus would end the program when the app closes; a side program should outlive it
-    cmd = [a for a in installers.command(exe, prefix, how) if a != "--watch-bus"]
+    if sim:
+        cmd = installers.host_cmd(["bash", "-c", JOIN_SIM, "mlm-join", sim, exe], os.path.dirname(exe))
+    else:
+        cmd = installers.command(exe, prefix, how)
+    cmd = [a for a in cmd if a != "--watch-bus"]
     if prog.args:
         # split like Windows: spaces separate, quotes group, backslashes are plain characters
         cmd += [a.replace('"', "") for a in re.findall(r'(?:[^\s"]|"[^"]*"?)+', prog.args)]
@@ -376,5 +417,5 @@ def launch(prog, community=None):
             raise core.InstallError(f"{prog.path} wasn't found, or isn't allowed to run as a program")
         cmd, cwd = linux_command(prog)
     else:
-        cmd, cwd = launch_command(prog, community)
+        cmd, cwd = launch_command(prog, community, sim=sim_pid())
     return runlog.start(cmd, cwd=cwd)

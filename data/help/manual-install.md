@@ -201,9 +201,12 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
 - Many add themselves to `exe.xml` in the `Microsoft Flight Simulator 2024` folder from section 1,
   and the sim starts them with itself. That usually works under Proton too.
 - Otherwise, start them yourself after the sim is running:
-  `protontricks-launch --appid 2537590 "<path to the program>.exe"`.
+  `protontricks-launch --appid 2537590 "<path to the program>.exe"`. The Flatpak version of protontricks
+  can't do this: it's walled off from the running sim, so the program opens but never finds MSFS.
 - MSFS 24 Mod Manager shows that list under **Add-ons → Side Programs**: switch programs on or
-  off, add one, set its start options, or **Launch** it right away. Electron apps (Navigraph Hub)
+  off, add one, set its start options, or **Launch** it right away. A program that connects to the sim
+  must be launched while MSFS is running (or be switched on, so MSFS starts it): one that was opened
+  before the sim can't see it, so close it and launch it again. Electron apps (Navigraph Hub)
   usually need `--no-sandbox --disable-gpu` under Proton. A Linux program such as an AppImage can be
   listed too. MSFS can't start it, so use **Launch**, or switch it on and start the sim with
   **Launch MSFS** in the top bar (its menu starts with a profile). Keep the app open until the sim runs.

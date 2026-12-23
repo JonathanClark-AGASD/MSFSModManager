@@ -3,10 +3,9 @@
 Windows side programs are in exe.xml and the sim starts those itself, so they are never
 started from here.
 """
-import subprocess
 import time
 
-from . import companions, core, installers
+from . import companions, core, installers, runlog
 
 STEAM_URI = f"steam://rungameid/{core.STEAM_APPID}"
 TIMEOUT = 600   # seconds: Steam may have to start, update or prepare shaders first
@@ -19,8 +18,7 @@ def steam_command():
 
 
 def open_steam():
-    return subprocess.Popen(steam_command(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, start_new_session=True)
+    return runlog.start(steam_command())
 
 
 def begin(profile=None, community=None):
@@ -38,18 +36,19 @@ class Launch:
     def __init__(self, proc, timeout=TIMEOUT, clock=time.monotonic):
         self.proc, self.clock = proc, clock
         self.deadline = clock() + timeout
+        self.programs = []        # [(name, Popen)] started once the sim ran, to watch for failures
 
     def tick(self):
         """(state, started, failed): state is "waiting", "running", "failed" (the link couldn't
         be opened) or "timeout". started and failed describe side programs, once running."""
         if core.sim_running():
-            return ("running", *start_side_programs())
+            return ("running", *start_side_programs(self.programs))
         if self.proc.poll() not in (None, 0):
             return "failed", [], []
         return ("timeout" if self.clock() >= self.deadline else "waiting"), [], []
 
 
-def start_side_programs():
+def start_side_programs(procs=None):
     """Start the Linux programs switched to start with MSFS that aren't running yet.
     Returns (names started, ["name: why it failed"])."""
     started, failed = [], []
@@ -57,8 +56,10 @@ def start_side_programs():
         if not prog.with_msfs or companions.is_running(prog):
             continue
         try:
-            companions.launch(prog)
+            proc = companions.launch(prog)
             started.append(prog.name)
+            if procs is not None:
+                procs.append((prog.name, proc))
         except (core.InstallError, OSError) as e:
             failed.append(f"{prog.name}: {e}")
     return started, failed

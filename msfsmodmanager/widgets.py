@@ -1,4 +1,5 @@
 """Shared widget helpers, constants and CSS."""
+import os
 import threading
 import gi
 
@@ -174,3 +175,20 @@ def describe(lv):
 def label_is_change(path, lv):
     """Applying the picture that's already shown changes nothing."""
     return bool(path) and path != lv.thumbnail
+
+
+def details_expander(text):
+    """A collapsed "Details" section with the text of a failure and a Copy button."""
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR,
+                        top_margin=8, bottom_margin=8, left_margin=8, right_margin=8)
+    view.get_buffer().set_text(text)
+    scroll = Gtk.ScrolledWindow(min_content_height=140, max_content_height=240, child=view,
+                                propagate_natural_height=True)
+    scroll.add_css_class("card")
+    box.append(scroll)
+    copy = Gtk.Button(label="Copy", halign=Gtk.Align.END)
+    copy.connect("clicked", lambda b: (b.get_clipboard().set(text), b.set_label("Copied")))
+    box.append(copy)
+    return Gtk.Expander(label="Details", child=box,
+                        expanded=os.environ.get("MLM_FAILURE") == "open")   # screenshot testing

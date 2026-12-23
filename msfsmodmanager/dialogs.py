@@ -2,6 +2,7 @@
 import html
 import os
 import re
+from collections import deque
 import threading
 import gi
 
@@ -17,11 +18,12 @@ from . import sorting  # noqa: E402
 from . import help as helpdoc  # noqa: E402
 from . import installers  # noqa: E402
 from . import names  # noqa: E402
+from . import runlog  # noqa: E402
 try:
     from . import pictures  # needs GdkPixbuf, which the app has anyway
 except Exception:  # pragma: no cover
     pictures = None
-from .widgets import THUMBS, label_is_change, placeholder_picture  # noqa: E402
+from .widgets import THUMBS, details_expander, label_is_change, placeholder_picture  # noqa: E402
 from .installdialog import InstallDialog, ask_start_options  # noqa: E402
 
 
@@ -345,10 +347,13 @@ class InstallerDialog(InstallDialog):
         if where:
             self.log(f"If it asks where MSFS 2024's Community folder is:\n  {where}")
         self.log("")
+        tail = deque(maxlen=runlog.LINES)      # everything, Wine's own lines included
         try:
             proc = installers.start(exe, self.prefix, self.how)
             for line in proc.stdout:
                 line = line.rstrip()
+                if line:
+                    tail.append(line[:300])
                 if line and not line.startswith(("wine: ", "fsync:", "esync:", "pressure-vessel")):
                     self.log(line[:300])
             rc = proc.wait()
@@ -358,6 +363,7 @@ class InstallerDialog(InstallDialog):
             else:
                 self.log(f"• The installer closed with code {rc}. If you cancelled it, that's expected.")
                 self.failed.append(name)
+                GLib.idle_add(self.show_details, runlog.details(rc, "\n".join(tail)))
         except (core.InstallError, OSError) as e:
             self.log(f"✘ {e}")
             self.failed.append(name)
@@ -552,3 +558,14 @@ class PictureDialog(Adw.Dialog):
             except (core.InstallError, OSError) as e:
                 GLib.idle_add(lambda: (self.win.toast(f"Couldn't restore: {e}"), self._busy(False), False)[2])
         threading.Thread(target=work, daemon=True).start()
+
+
+def failure_dialog(parent, heading, body, details):
+    """A failed start: the plain message first, what the program printed under Details."""
+    dlg = Adw.AlertDialog(heading=heading, body=body)
+    dlg.set_extra_child(details_expander(details))
+    dlg.add_response("ok", "OK")
+    dlg.set_default_response("ok")
+    dlg.set_close_response("ok")
+    dlg.present(parent)
+    return dlg

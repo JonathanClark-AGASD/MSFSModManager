@@ -20,10 +20,11 @@ from . import sorting  # noqa: E402
 from . import installers  # noqa: E402
 from . import launcher  # noqa: E402
 from . import names  # noqa: E402
+from . import runlog  # noqa: E402
 from .backup_dialogs import BackupDialog, RestoreDialog  # noqa: E402
 from .widgets import APP_ID, CSS, PROJECT_URL, THUMBS, plural, set_picture_size  # noqa: E402
 from .installdialog import InstallDialog, ask_start_options  # noqa: E402
-from .dialogs import AddProgramDialog, HelpDialog, shortcuts_dialog  # noqa: E402
+from .dialogs import AddProgramDialog, HelpDialog, failure_dialog, shortcuts_dialog  # noqa: E402
 from .sidemenu import SideMenuMixin  # noqa: E402
 from .select_tab import SelectMixin  # noqa: E402
 from .aircraft_tab import AircraftTabMixin  # noqa: E402
@@ -238,12 +239,15 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         return False
 
     def _launch_ticked(self, state, started, failed):
+        launch = self.launching
         if state == "waiting":
             GLib.timeout_add_seconds(3, self._poll_launch)
             return False
         self.launching = None
+        for name, proc in launch.programs:
+            self.watch_start(name, proc)
         if state == "failed":
-            self.toast("Couldn't open Steam to start MSFS")
+            self._say_launch_failed(launch.proc)
         elif state == "timeout":
             self.toast(f"MSFS didn't start within {launcher.TIMEOUT // 60} minutes, "
                        "so no side programs were started")
@@ -253,6 +257,15 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             self.toast(f"Started {', '.join(started)}")
         self._update_play(True if state == "running" else None)
         return False
+
+    def _say_launch_failed(self, proc):
+        def work():             # reading the output can take a moment
+            text = runlog.details(proc.poll(), proc.output())
+            GLib.idle_add(lambda: (failure_dialog(
+                self, "MSFS wasn't started",
+                "Couldn't open Steam to start MSFS. Check that Steam is installed and opens steam:// links.",
+                text), False)[1])
+        threading.Thread(target=work, daemon=True).start()
 
     def _update_banner(self):
         self._update_play()
@@ -697,6 +710,13 @@ class App(Adw.Application):
             suggested = companions.default_args(exe)
             ask_start_options(win, f"Add {os.path.splitext(os.path.basename(exe))[0]}?", "Add",
                               suggested, suggested, lambda _args: None)
+        if os.environ.get("MLM_FAILURE"):  # screenshot testing: a really failing host program
+            def fail():
+                cmd = installers.host_cmd(["sh", "-c", 'echo "Starting the program in $HOME/Example"; '
+                                                       'echo "error: a library is missing" >&2; exit 3'])
+                win.watch_start("Example Program", runlog.start(cmd))
+                return False
+            GLib.timeout_add(500, fail)
         if os.environ.get("MLM_REVIEW"):  # screenshot testing: scripts|programs|aircraft|both|off
             from .installdialog import review_dialog
             kind = os.environ["MLM_REVIEW"]

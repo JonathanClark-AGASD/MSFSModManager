@@ -2,6 +2,7 @@
 from dataclasses import replace as dc_replace
 from types import SimpleNamespace
 import os
+import subprocess
 import threading
 import traceback
 import gi
@@ -17,13 +18,14 @@ from . import batch  # noqa: E402
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
 from . import installers  # noqa: E402
+from . import runlog  # noqa: E402
 from . import signature  # noqa: E402
 from . import names  # noqa: E402
 from . import sorting  # noqa: E402
 from . import store  # noqa: E402
 from .widgets import THUMBS, new_pill, only2024_pill, pill, placeholder_picture, plural  # noqa: E402
 from .installdialog import ask_start_options  # noqa: E402
-from .dialogs import AddProgramDialog, InstallerDialog  # noqa: E402
+from .dialogs import AddProgramDialog, InstallerDialog, failure_dialog  # noqa: E402
 from . import widgets  # noqa: E402
 
 
@@ -331,9 +333,23 @@ class AddonsTabMixin:
         GLib.idle_add(self._fill_addons)
         return False
 
+    def watch_start(self, name, proc, seconds=30):
+        """Say why, if a side program ends with an error soon after it was started."""
+        def work():
+            try:
+                code = proc.wait(timeout=seconds)
+            except subprocess.TimeoutExpired:
+                return                  # still running: it started
+            if code:
+                text = runlog.details(code, proc.output())
+                GLib.idle_add(lambda: (failure_dialog(
+                    self, f"{name} didn't start", f"{name} closed with an error right after starting.",
+                    text), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
     def _launch_program(self, button, prog):
         try:
-            companions.launch(prog)
+            self.watch_start(prog.name, companions.launch(prog))
         except (core.InstallError, OSError) as e:
             self.toast(f"Couldn't start {prog.name}: {e}")
             return

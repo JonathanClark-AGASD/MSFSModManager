@@ -17,7 +17,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
-from . import core
+from . import core, runlog
 
 SKIP_DIRS = {"common files", "internet explorer", "windows media player", "windows nt", "windows defender",
              "windows mail", "windows photo viewer", "windows portable devices", "windows sidebar",
@@ -377,5 +377,4 @@ def launch(prog, community=None):
         cmd, cwd = linux_command(prog)
     else:
         cmd, cwd = launch_command(prog, community)
-    return subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, start_new_session=True)
+    return runlog.start(cmd, cwd=cwd)

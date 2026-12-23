@@ -12,6 +12,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import convert  # noqa: E402
 from . import core  # noqa: E402
+from .widgets import details_expander  # noqa: E402
 
 
 # ------------------------------------------------------------------ install dialog
@@ -43,9 +44,18 @@ class InstallDialog(Adw.Dialog):
         self.tv = tv
         sw = Gtk.ScrolledWindow(child=tv, vexpand=True)
         view.set_content(sw)
+        self.view = view
         self.set_child(view)
         self.set_can_close(False)
         threading.Thread(target=self._run, daemon=True).start()
+
+    def show_details(self, text):
+        """A Details expander with a Copy button under the log."""
+        box = details_expander(text)
+        for side in ("start", "end", "bottom", "top"):
+            getattr(box, f"set_margin_{side}")(12)
+        self.view.add_bottom_bar(box)
+        return False
 
     def log(self, msg):
         GLib.idle_add(self._append, msg)

@@ -28,6 +28,7 @@ Every tab has a side menu on the left for what it lists.
   aircraft, liveries, other add-ons, stock aircraft, other sim content, streamed and rolling cache,
   the game itself), then every item biggest first. The side menu is the bar's colour key and
   filters the list by kind. Also shows free space on the drive.
+  **Clear Rolling Cache** (only with the sim closed) deletes the cache file; MSFS makes it again.
 - **Picture size:** Small, Medium or Large pictures in the lists. Switch it under
   the search field at the top right of the Aircraft, Liveries and Add-ons tabs, or from
   the menu.

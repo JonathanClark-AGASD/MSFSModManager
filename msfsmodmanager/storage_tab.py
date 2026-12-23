@@ -39,6 +39,9 @@ class StorageTabMixin:
         self.storage_bar.set_draw_func(self._draw_storage_bar)
         self.storage_bar.connect("query-tooltip", self._storage_bar_tip)
         box.append(self.storage_bar)
+        self.cache_button = Gtk.Button(halign=Gtk.Align.END, visible=False)
+        self.cache_button.connect("clicked", lambda *_: self.confirm_clear_cache())
+        box.append(self.cache_button)
         # every item, biggest first (the side menu is the bar's key and the filter)
         frow = Gtk.Box(spacing=12, margin_top=12)
         self.storage_shown = Gtk.Label(xalign=0, hexpand=True, valign=Gtk.Align.START, margin_top=8)
@@ -54,7 +57,7 @@ class StorageTabMixin:
         note = Gtk.Label(xalign=0, wrap=True, label=(
             "Add-on sizes come from each package's file list. The rolling cache and other sim content are "
             "managed by the sim: change the cache size in MSFS's settings, and remove content with its "
-            "Content Manager."))
+            "Content Manager. The rolling cache can also be cleared here while MSFS is closed."))
         note.add_css_class("dim-label")
         note.add_css_class("caption")
         box.append(note)
@@ -119,6 +122,50 @@ class StorageTabMixin:
         for item in rep.items:
             self.storage_list.append(self._storage_row(item, total))
         self._storage_scale()
+        self._update_cache_button()
+
+    def _update_cache_button(self, running=None):
+        cache = self.storage_report.cache if self.storage_report else None
+        self.cache_button.set_visible(bool(cache and cache[1]))
+        if not cache:
+            return
+        running = core.sim_running() if running is None else running
+        busy = running or bool(self.launching)
+        self.cache_button.set_label(f"Clear Rolling Cache ({core.human_size(cache[1])})…")
+        self.cache_button.set_sensitive(not busy)
+        self.cache_button.set_tooltip_text("Close MSFS first" if busy else "Delete the file to free the space")
+
+    def confirm_clear_cache(self):
+        cache = self.storage_report.cache if self.storage_report else None
+        if not cache:
+            return
+        if core.sim_running() or self.launching:
+            self.toast("Close MSFS first")
+            self._update_cache_button(True)
+            return
+        path, size = cache
+        dlg = Adw.AlertDialog(heading="Clear the rolling cache?", body=(
+            f"This deletes {storage.ROLLING_CACHE} and frees {core.human_size(size)}. MSFS makes it again, "
+            "and will stream more at first while you fly. Your add-ons and settings aren't touched.\n\n"
+            "This can't be undone: the file is deleted, not moved to the trash."))
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("clear", "Clear Cache")
+        dlg.set_response_appearance("clear", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+        dlg.connect("response", lambda _d, r: r == "clear" and self._clear_cache(path))
+        dlg.present(self)
+
+    def _clear_cache(self, path):
+        try:
+            if self.launching:
+                raise core.InstallError("close MSFS first")
+            freed = storage.clear_rolling_cache(path)
+        except core.InstallError as e:
+            self.toast(f"Not cleared: {e}")
+        else:
+            self.toast(f"Rolling cache cleared: {core.human_size(freed)} freed")
+        self._scan_storage()
 
     def _storage_row_visible(self, row):
         item = row.item

@@ -6,6 +6,7 @@ keeps its colour in the app whatever is installed.
 import os
 import re
 import shutil
+import stat
 from dataclasses import dataclass
 
 from . import aircraft, core
@@ -39,6 +40,7 @@ class Report:
     items: list
     free: int = 0          # free space on the drive holding the Community folder
     drive: int = 0         # that drive's size
+    cache: tuple = None    # rolling_cache(), when it can be cleared
 
     @property
     def total(self):
@@ -95,6 +97,48 @@ def program_size():
     return 0
 
 
+ROLLING_CACHE = "ROLLINGCACHE.CCC"
+
+
+def _used(st):
+    return min(st.st_size, st.st_blocks * 512)   # sparse file: count what it really uses
+
+
+def rolling_cache(community=None):
+    """(path, bytes it takes) of the sim's rolling cache, or None unless it's positively identified:
+    a plain file of that name, not a link, in MSFS 2024's settings folder (beside its UserCfg.opt)
+    in the Proton prefix the Community folder in use comes from. UserCfg.opt doesn't name another
+    place for it, so nowhere else is ever looked at."""
+    community = community or core.community_path()
+    prefix, detected = core.find_prefix(), core.detect_community_path()
+    if not (community and prefix and detected) or os.path.realpath(community) != os.path.realpath(detected):
+        return None              # a folder chosen by hand may not be this sim's
+    roaming = os.path.join(prefix, core.ROAMING_REL)
+    path = os.path.join(roaming, ROLLING_CACHE)
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or not os.path.isfile(os.path.join(roaming, "UserCfg.opt")):
+        return None
+    return path, _used(st)
+
+
+def clear_rolling_cache(path, community=None):
+    """Delete the rolling cache file for good; the sim makes a new one. path is what the user was
+    asked about: it's identified again, and the sim checked, right before deleting."""
+    found = rolling_cache(community)
+    if found is None or found[0] != path:
+        raise core.InstallError("the rolling cache file has changed, so nothing was deleted")
+    if core.sim_running():
+        raise core.InstallError("close MSFS first")
+    try:
+        os.unlink(path)
+    except OSError as e:
+        raise core.InstallError(f"the rolling cache couldn't be deleted ({e.strerror})")
+    return found[1]
+
+
 def scan(packages=None, community=None):
     community = community or core.community_path()
     items = []
@@ -122,9 +166,9 @@ def scan(packages=None, community=None):
         items.append(Item("Streamed cache", "streamed", streamed,
                           "parts of stock aircraft and the world, kept from streaming"))
     roaming = os.path.dirname(packages_dir)
+    cache = rolling_cache(community)
     try:
-        st = os.stat(os.path.join(roaming, "ROLLINGCACHE.CCC"))
-        rolling = min(st.st_size, st.st_blocks * 512)   # sparse file: count what it really uses
+        rolling = cache[1] if cache else _used(os.stat(os.path.join(roaming, ROLLING_CACHE)))
     except OSError:
         rolling = 0
     if rolling:
@@ -134,7 +178,7 @@ def scan(packages=None, community=None):
         items.append(Item("Microsoft Flight Simulator 2024", "program", prog, "the game itself, in Steam"))
 
     items.sort(key=lambda i: -i.size)
-    report = Report(items)
+    report = Report(items, cache=cache)
     try:
         du = shutil.disk_usage(community)
         report.free, report.drive = du.free, du.total

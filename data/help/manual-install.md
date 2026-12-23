@@ -218,6 +218,11 @@ folder's date when the app first saw it.
 **Keyboard:** **Ctrl+F** searches the tab you're on, **Ctrl+O** opens Install and **Ctrl+1** to
 **Ctrl+4** switch tabs. **Ctrl+?** (or Menu → Keyboard Shortcuts) lists them all.
 
+**Clear the rolling cache:** on the Storage tab, **Clear Rolling Cache** deletes the sim's
+`ROLLINGCACHE.CCC` to free the space. It only works while MSFS is closed and can't be undone. MSFS
+makes the file again and streams more at first. The button only appears when the file is in the
+sim's usual settings folder.
+
 ### Back up before a reinstall
 
 **Menu → Back Up…** in MSFS 24 Mod Manager saves its settings, profiles, renames, pictures and the

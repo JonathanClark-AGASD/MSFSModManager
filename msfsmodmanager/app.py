@@ -371,6 +371,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             self._update_banner()
         else:
             self._update_play()
+        self._update_cache_button()
         return True
 
     # ---------------- profiles
@@ -660,6 +661,8 @@ class App(Adw.Application):
                     win.activate_action(f"win.{name}", None)
                 return False
             GLib.timeout_add(1500, act)
+        if os.environ.get("MLM_CLEAR_CACHE"):  # screenshot testing: the confirmation (scratch sims only)
+            GLib.timeout_add(1800, lambda: (win.confirm_clear_cache(), False)[1])
         if os.environ.get("MLM_PREFS"):  # screenshot testing
             win.show_preferences()
         if os.environ.get("MLM_MADDOG_SETTINGS"):  # screenshot testing

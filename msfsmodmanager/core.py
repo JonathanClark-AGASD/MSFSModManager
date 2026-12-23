@@ -169,6 +169,52 @@ def community_path(refresh=False):
     return _community_cache
 
 
+_SIM_CONTENT = ("official", "official2020", "official2024", "streamedpackages")
+
+
+def _user_folders():
+    """Documents, Downloads and Desktop, under their usual and their localised names."""
+    home = os.path.expanduser("~")
+    config = os.environ.get("XDG_CONFIG_HOME", os.path.join(home, ".config"))
+    found = [os.path.join(home, n) for n in ("Documents", "Downloads", "Desktop")]
+    for base in (os.path.join(home, ".config"), config):
+        for m in re.finditer(r'^XDG_(?:DOCUMENTS|DOWNLOAD|DESKTOP)_DIR="([^"]+)"',
+                             read_text(os.path.join(base, "user-dirs.dirs")), re.M):
+            found.append(m.group(1).replace("$HOME", home))
+    return {os.path.realpath(p) for p in found}
+
+
+def _is_drive_root(path):
+    parent = os.path.dirname(path)
+    return (os.path.ismount(path) or parent in ("/mnt", "/media", "/var/mnt")
+            or os.path.dirname(parent) in ("/media", "/run/media", "/var/run/media")
+            or bool(re.search(r"/drive_[a-z]$", path)))
+
+
+def folder_risk(path):
+    """How careful to be with a folder chosen as Community:
+    "refuse" (the home folder, a whole drive, Documents and the like: the app would be filing
+    add-ons among personal files), "unusual" (not inside a sim Packages folder) or ""."""
+    real = os.path.realpath(path)
+    home = os.path.realpath(os.path.expanduser("~"))
+    if real == "/" or home == real or home.startswith(real + os.sep) or _is_drive_root(real) \
+            or real in _user_folders():
+        return "refuse"
+    detected = detect_community_path()
+    if detected and os.path.realpath(detected) == real:
+        return ""
+    parent = os.path.dirname(real)
+    if os.path.basename(parent).lower() == "packages":
+        return ""
+    try:
+        with os.scandir(parent) as entries:
+            if any(e.name.lower() in _SIM_CONTENT and e.is_dir() for e in entries):
+                return ""
+    except OSError:
+        pass
+    return "unusual"
+
+
 COMMUNITY2024 = "Community2024"
 
 
@@ -1157,6 +1203,12 @@ def convert_installed(livery, community=None, log=print):
 
 def trash(path):
     """Move to the desktop trash so it can be restored. Never deletes outright."""
+    real = os.path.realpath(path)
+    for folder, _ in addon_folders():
+        add_ons = os.path.realpath(folder)
+        if add_ons == real or add_ons.startswith(real.rstrip(os.sep) + os.sep):
+            raise InstallError(f"{os.path.basename(real) or path} is an add-on folder itself, "
+                               "so nothing was removed")
     try:
         import gi
         gi.require_version("Gio", "2.0")

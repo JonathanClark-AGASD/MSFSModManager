@@ -931,8 +931,11 @@ def _restore_settings(b, j, out, community):
             here[name] = max(when, here.get(name, 0))
         change["installed"] = here
     path = s.get("community_path")
-    if usable_community(path):
+    if usable_community(path) and (path == community or not core.folder_risk(path)):
         change["community_path"] = community = path
+    elif usable_community(path):
+        out.notes.append(f"The backup's Community folder ({path}) isn't inside a sim Packages folder, "
+                         "so the one in use was kept. To use it, choose it in Preferences")
     elif path:
         out.notes.append(f"The backup's Community folder ({path}) isn't on this computer, so the one in "
                          "use was kept")

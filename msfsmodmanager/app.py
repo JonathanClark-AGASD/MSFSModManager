@@ -557,17 +557,41 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             except GLib.Error:
                 return
             path = folder.get_path()
-            if not path:
-                return
-            if os.path.basename(path.rstrip("/")).lower() != "community":
-                self.toast("Pick the folder named Community (inside the sim's Packages folder)")
-                return
+            if path:
+                self._picked_community(path, then)
+        dlg.select_folder(self, None, done)
+
+    def _picked_community(self, path, then=None):
+        def use():
             core.save_settings(community_path=path)
             self.refresh()
             self.toast("Community folder set")
             if then:
                 then()
-        dlg.select_folder(self, None, done)
+
+        risk = core.folder_risk(path)
+        shown = runlog.clean(path, runlog.private_names())
+        if risk == "refuse":
+            dlg = Adw.AlertDialog(heading="That folder can't be used",
+                                  body=f"{shown}\n\nIt is your home folder, a whole drive, or a folder for your "
+                                       "own files. Choose the Community folder inside the sim's Packages folder.")
+            dlg.add_response("ok", "OK")
+            dlg.present(self)
+        elif os.path.basename(path.rstrip("/")).lower() != "community":
+            self.toast("Pick the folder named Community (inside the sim's Packages folder)")
+        elif risk:
+            dlg = Adw.AlertDialog(heading="Use this folder?",
+                                  body=f"{shown}\n\nThis Community folder isn't inside a sim Packages folder, so "
+                                       "MSFS may not read it. The app installs add-ons into it, moves them out to "
+                                       "switch them off, and creates its own folders next to it.")
+            dlg.add_response("cancel", "Cancel")
+            dlg.add_response("use", "Use This Folder")
+            dlg.set_default_response("cancel")
+            dlg.set_close_response("cancel")
+            dlg.connect("response", lambda _d, r: r == "use" and use())
+            dlg.present(self)
+        else:
+            use()
 
     def show_preferences(self):
         prefs = Adw.PreferencesDialog(title="Preferences")
@@ -744,6 +768,8 @@ class App(Adw.Application):
             GLib.timeout_add(500, fail)
         if os.environ.get("MLM_UPDATED"):  # screenshot testing: the restart banner
             win._check_updated()
+        if os.environ.get("MLM_CHOOSE_FOLDER"):  # screenshot testing: as if picked in the chooser
+            win._picked_community(os.environ["MLM_CHOOSE_FOLDER"])
         if os.environ.get("MLM_REVIEW"):  # screenshot testing: scripts|programs|aircraft|both|off
             from .installdialog import review_dialog
             kind = os.environ["MLM_REVIEW"]

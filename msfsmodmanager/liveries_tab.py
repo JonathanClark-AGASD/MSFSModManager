@@ -97,6 +97,9 @@ class LiveriesTabMixin:
                 row.set_visible(hit)
                 hits += hit
             grp.set_visible(hits > 0 and self.aircraft_filter in ("all", grp.aircraft))
+        self._show_miss(self.all_box, self.all_search,
+                        bool(q) and not any(g.get_visible() for g in getattr(self, "_groups", [])),
+                        "liveries", self.aircraft_filter != "all")
         self._rows_filtered("all")
 
     def livery_size(self, lv):
@@ -163,6 +166,27 @@ class LiveriesTabMixin:
             sw.set_halign(Gtk.Align.END)
             col.append(sw)
         return col, entry
+
+    def _show_miss(self, box, entry, miss, what, narrowed):
+        """Say so when a search finds nothing, in place of the empty list in box. narrowed: the side
+        menu limits what is searched."""
+        scroller = box.get_ancestor(Gtk.ScrolledWindow)
+        page = getattr(box, "miss_page", None)
+        if page is None:
+            page = box.miss_page = Adw.StatusPage(icon_name="edit-find-symbolic", title="Nothing found",
+                                                  vexpand=True)
+            clear = Gtk.Button(label="Clear Search", halign=Gtk.Align.CENTER)
+            clear.add_css_class("pill")
+            clear.connect("clicked", lambda *_: entry.set_text(""))
+            page.set_child(clear)
+            scroller.get_parent().insert_child_after(page, scroller)
+        if miss:
+            text = f"No {what} match “{entry.get_text().strip()}”."
+            if narrowed:
+                text += " Only the entry picked in the side menu was searched."
+            page.set_description(GLib.markup_escape_text(text))
+        page.set_visible(miss)
+        scroller.set_visible(not miss)
 
     @staticmethod
     def _query(entry):

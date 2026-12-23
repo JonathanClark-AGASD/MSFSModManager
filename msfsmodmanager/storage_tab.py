@@ -54,6 +54,9 @@ class StorageTabMixin:
         self.storage_list.add_css_class("boxed-list")
         self.storage_list.set_filter_func(self._storage_row_visible)
         box.append(self.storage_list)
+        self.storage_miss = Gtk.Label(wrap=True, visible=False, margin_top=24, margin_bottom=24)
+        self.storage_miss.add_css_class("dim-label")
+        box.append(self.storage_miss)
         note = Gtk.Label(xalign=0, wrap=True, label=(
             "Add-on sizes come from each package's file list. The rolling cache and other sim content are "
             "managed by the sim: change the cache size in MSFS's settings, and remove content with its "
@@ -194,6 +197,11 @@ class StorageTabMixin:
         rep = self.storage_report
         shown = [i.size for i in rep.items if self._storage_row_visible(type("R", (), {"item": i}))]
         self._storage_max = max(shown or [1]) or 1
+        q = self.storage_search.get_text().strip()
+        self.storage_miss.set_label(f"Nothing found: no items match “{q}”." + (
+            " Only the entry picked in the side menu was searched." if self.storage_filter != "all" else ""))
+        self.storage_miss.set_visible(bool(q) and not shown)
+        self.storage_list.set_visible(bool(shown))
         row = self.storage_list.get_first_child()
         while row is not None:
             row.bar.queue_draw()

@@ -475,6 +475,9 @@ class AddonsTabMixin:
                 any_visible = True
             shown_in = (grp.category,) if grp.category in ("Conflicts", "Health") else ("all", grp.category)
             grp.set_visible(any_visible and self.addon_filter in shown_in)
+        self._show_miss(self.addon_box, self.addon_search,
+                        bool(q) and not any(g.get_visible() for g in getattr(self, "_addon_groups", [])),
+                        "add-ons", self.addon_filter != "all")
         banner = getattr(self, "conflict_banner", None)
         if banner is not None:
             n = len(getattr(self, "conflicts", []))

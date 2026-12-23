@@ -126,6 +126,8 @@ class AircraftTabMixin:
             groups[grp] = groups.get(grp, False) or hit
         for grp, any_hit in groups.items():
             grp.set_visible(any_hit or (not q and kind == "all"))
+        self._show_miss(self.aircraft_box, self.aircraft_search, bool(q) and not any(groups.values()),
+                        "aircraft", kind != "all")
         self._rows_filtered("aircraft")
 
     def show_liveries_for(self, a):

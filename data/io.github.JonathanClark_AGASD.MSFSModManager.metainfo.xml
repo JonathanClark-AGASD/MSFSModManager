@@ -69,6 +69,24 @@
     <category>Simulation</category>
   </categories>
   <releases>
+    <release version="0.6.0" date="2026-12-22" type="stable">
+      <description>
+        <p>Early build. New in this version:</p>
+        <ul>
+          <li>Select several aircraft, liveries or add-ons to switch or remove at once, with one Undo</li>
+          <li>Sort by name, size or date added, and a New tag on recent installs</li>
+          <li>Install an add-on without the scripts or programs inside it</li>
+          <li>A warning when the aircraft for a livery isn't found</li>
+          <li>Drop a Windows installer on the window; its digital signature is checked before you run it</li>
+          <li>Clear the sim's rolling cache from the Storage tab</li>
+          <li>Keyboard shortcuts for search, installing and switching tabs</li>
+          <li>When something fails to start, Details shows why</li>
+          <li>Restore can be cancelled, and copes with a full disk</li>
+          <li>A reminder to restart the app after it was updated</li>
+          <li>Unusual Community folders have to be confirmed, and risky ones are refused</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-21" type="stable">
       <description>
         <p>Early build. New in this version:</p>

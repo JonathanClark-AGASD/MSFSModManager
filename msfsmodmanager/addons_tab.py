@@ -308,7 +308,6 @@ class AddonsTabMixin:
         if not n:
             empty = Adw.ActionRow(title="None yet", subtitle="Add Program… lists the programs installed in "
                                                              "the sim's Windows setup, or takes a Linux one")
-            empty.add_css_class("dim-label")
             grp.add(empty)
             empty.package = SimpleNamespace(title="", creator="", name="")
             grp.rows.append(empty)

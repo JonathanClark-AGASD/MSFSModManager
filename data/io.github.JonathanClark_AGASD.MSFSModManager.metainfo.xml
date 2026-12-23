@@ -35,16 +35,24 @@
   <url type="vcs-browser">https://github.com/JonathanClark-AGASD/MSFSModManager</url>
   <screenshots>
     <screenshot type="default">
-      <caption>Fly the Maddog X liveries, filtered by variant</caption>
-      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.1.0/data/screenshots/maddog.png</image>
+      <caption>Your aircraft, with their liveries and on/off switches</caption>
+      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.6.0/data/screenshots/aircraft.png</image>
     </screenshot>
     <screenshot>
-      <caption>Every installed livery, by aircraft</caption>
-      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.1.0/data/screenshots/all.png</image>
+      <caption>Liveries grouped by aircraft</caption>
+      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.6.0/data/screenshots/all.png</image>
     </screenshot>
     <screenshot>
-      <caption>Add-ons by category, with on/off switches</caption>
-      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.1.0/data/screenshots/addons.png</image>
+      <caption>Add-ons by category, with a side menu</caption>
+      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.6.0/data/screenshots/addons.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>See what takes up space</caption>
+      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.6.0/data/screenshots/storage.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Select several to switch off or remove</caption>
+      <image>https://raw.githubusercontent.com/JonathanClark-AGASD/MSFSModManager/v0.6.0/data/screenshots/select.png</image>
     </screenshot>
   </screenshots>
   <branding>

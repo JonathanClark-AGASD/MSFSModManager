@@ -698,6 +698,10 @@ class App(Adw.Application):
         self.set_accels_for_action("win.shortcuts", ["<Control>question", "<Control>slash"])
         for n in range(1, len(TABS) + 1):
             self.set_accels_for_action(f"win.tab-{n}", [f"<Control>{n}", f"<Control>KP_{n}"])
+        theme = os.environ.get("MLM_THEME")   # screenshot testing: light|dark, this app only
+        if theme in ("light", "dark"):
+            Adw.StyleManager.get_default().set_color_scheme(
+                Adw.ColorScheme.FORCE_LIGHT if theme == "light" else Adw.ColorScheme.FORCE_DARK)
         css = Gtk.CssProvider()
         css.load_from_data(CSS, -1)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,

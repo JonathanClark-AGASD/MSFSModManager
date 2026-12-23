@@ -96,7 +96,8 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
 
 - `--page`: `aircraft`, `all` (Liveries tab), `addons`, `storage`, `maddog` (Liveries filtered
   to the Maddog X).
-- Hooks (env vars, add before `timeout`): `MLM_SEARCH=<text>`, `MLM_JUMP=<package>` (jump from
+- Hooks (env vars, add before `timeout`): `MLM_THEME=light|dark` (this app only; the desktop's
+  theme stays), `MLM_SEARCH=<text>`, `MLM_JUMP=<package>` (jump from
   Storage), `MLM_HELP=<page index>`, `MLM_AIRCRAFT=<folder>` (Liveries menu entry),
   `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
@@ -136,7 +137,8 @@ distrobox-host-exec sh -c "cd ~/git/msfs-mod-manager && flatpak run --env=FLATPA
 ## Releasing (only with the user's OK)
 
 1. Bump `msfsmodmanager/__init__.py`, add a `<release>` to the metainfo (validate it), update the
-   README example tag. Run both test setups (with and without gi). Build the local Flatpak and run
+   README example tag. The metainfo screenshot links name a tag (now `v0.6.0`): they only load once it
+   is pushed, so move them only after retaking screenshots. Run both test setups (with and without gi). Build the local Flatpak and run
    `distrobox-host-exec tools/check-flatpak.sh local` (host programs, their output and the display
    environment inside the sandbox; starts neither Steam nor the sim). Commit.
 2. Push main, wait for the Tests workflow to pass on it, then an annotated tag `vX.Y.Z`, then `gh release create vX.Y.Z --prerelease

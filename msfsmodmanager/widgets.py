@@ -78,7 +78,10 @@ CSS = b"""
 .help-page { padding: 6px 4px 24px 4px; }
 .help-code { font-family: monospace; padding: 10px 12px; }
 .help-sub { padding-left: 18px; }
-row.program-off .title, row.program-off .subtitle { opacity: 0.55; }
+/* a switched-off program: only the title label (Adwaita also calls the box around both "title") */
+row.program-off label.title { opacity: 0.55; }
+/* a switched-off add-on's row is dimmed as a whole: don't dim its second line twice */
+row.dim-label label.subtitle { opacity: 1; }
 """
 
 

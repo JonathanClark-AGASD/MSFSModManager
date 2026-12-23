@@ -61,6 +61,8 @@ Every tab has a side menu on the left for what it lists.
   options, and Linux programs (such as AppImages) can be listed too, to start with **Launch** or, with
   their switch on, with the sim. The app keeps a copy of the
   sim's original `exe.xml` in its data folder.
+- **When something fails:** a failed launch, side program or installer shows the program's own
+  error output under **Details**, with **Copy**. Install errors link to the matching Help page.
 - **Back Up… / Restore…** (menu): saves your settings, profiles, side programs, renames, pictures,
   `exe.xml`, Maddog X settings and the originals of converted liveries in one file, and puts back the
   parts you choose, for example after a reinstall. The add-ons themselves aren't in it, only a list of
@@ -120,7 +122,8 @@ The app finds the Steam version of MSFS 2024 in any Steam library: native or Fla
 on your home drive or another drive. It reads the sim's own setting for where packages
 live, so a moved Community folder is found too.
 
-If it can't find the sim, it asks you to pick the Community folder. You can change it any
+If it can't find the sim, it asks you to pick the Community folder (one outside a sim `Packages`
+folder has to be confirmed; your home folder, a whole drive, Documents and the like are refused). You can change it any
 time in **Menu → Preferences**. Start the sim once first so it creates the folder.
 
 The Flatpak can see Steam's usual folders and drives under `/run/media`, `/media` and

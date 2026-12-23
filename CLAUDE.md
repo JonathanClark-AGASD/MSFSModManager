@@ -57,7 +57,9 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
 - `aircraft.py`, `storage.py`, `store.py` (MSFS Store list), `convert.py` (2020→2024 livery
   converter + Revert), `ktx.py` (DDS→KTX2), `names.py` (rename), `pictures.py`, `companions.py`
   (exe.xml side programs), `installers.py` (Windows installers in the prefix), `help.py`
-  (renders `data/help/manual-install.md`).
+  (renders `data/help/manual-install.md` and maps error messages to its pages),
+  `runlog.py` (keeps the end of a started program's output), `selfupdate.py` (notices a Flatpak
+  update and restarts).
 - `backup.py` (Back Up / Restore: the file format, checks, the undo journal; no GTK) and
   `backup_dialogs.py` (its two dialogs). Anything new the app stores belongs in a backup too:
   add it to `_collect`, `_PATTERNS` and a `_restore_…` step.
@@ -99,7 +101,10 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
-  `MLM_PREFS=1`, `MLM_CLEAR_CACHE=1` (the rolling cache confirmation; point `HOME` at a fake Steam
+  `MLM_PREFS=1`, `MLM_FAILURE=1|open` (a really failing host program: the Details dialog),
+  `MLM_UPDATED=1` (the restart banner), `MLM_CHOOSE_FOLDER=<folder>` (as if picked as Community;
+  scratch sims only, an ordinary folder is saved), `MLM_INSTALL=<download>` (installs it, scratch
+  sims only; `MLM_INSTALL_HELP=1` then presses its Help button), `MLM_CLEAR_CACHE=1` (the rolling cache confirmation; point `HOME` at a fake Steam
   library whose prefix is a scratch sim to try it there), `MLM_SELECT=<n>|all` (select mode on the shown tab; `MLM_SELECT_ASK=1` also opens the
   removal dialog), `MLM_SIZE=<w>x<h>` (window size), `MLM_SORT=name|size|date` (every tab's sort order, not saved), `MLM_ACTION=<name,…>` (run window
   actions as their shortcuts would: `shortcuts`, `search`, `tab-1`…`tab-4`), `MLM_BACK_UP=1|<file to save>`, `MLM_RESTORE=1|<backup>`
@@ -131,7 +136,9 @@ distrobox-host-exec sh -c "cd ~/git/msfs-mod-manager && flatpak run --env=FLATPA
 ## Releasing (only with the user's OK)
 
 1. Bump `msfsmodmanager/__init__.py`, add a `<release>` to the metainfo (validate it), update the
-   README example tag. Run both test setups (with and without gi). Commit.
+   README example tag. Run both test setups (with and without gi). Build the local Flatpak and run
+   `distrobox-host-exec tools/check-flatpak.sh local` (host programs, their output and the display
+   environment inside the sandbox; starts neither Steam nor the sim). Commit.
 2. Push main, wait for the Tests workflow to pass on it, then an annotated tag `vX.Y.Z`, then `gh release create vX.Y.Z --prerelease
    --title "vX.Y.Z — early build" --notes-file <notes>` (same structure as earlier releases: New,
    Install / update, new permissions if any, How it was made).

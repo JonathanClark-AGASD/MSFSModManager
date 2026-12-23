@@ -24,6 +24,9 @@ The Community folder is inside it:
   line in `UserCfg.opt`, in the `Microsoft Flight Simulator 2024` folder above. It's written as a
   Windows path: `C:\` is the prefix's `drive_c` folder.
 - Start the sim once before installing anything, so the folder exists.
+- If you choose a Community folder in MSFS 24 Mod Manager that isn't inside a sim `Packages`
+  folder, it asks you to confirm. It refuses your home folder, a whole drive, and Documents,
+  Downloads or Desktop themselves.
 
 ### Community and Community2024
 
@@ -196,6 +199,9 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
   usually need `--no-sandbox --disable-gpu` under Proton. A Linux program such as an AppImage can be
   listed too. MSFS can't start it, so use **Launch**, or switch it on and start the sim with
   **Launch MSFS** in the top bar (its menu starts with a profile). Keep the app open until the sim runs.
+- If Launch MSFS, a side program or a Windows installer fails, the message has a **Details** section
+  with the exit code and the last of what the program printed, and a **Copy** button for asking for
+  help. Your home folder is shown as `~`.
 
 ## 4. Switching off and removing
 
@@ -232,6 +238,10 @@ doesn't save the add-ons, only a list of them, so keep your downloads.
 After a reinstall: start the sim once, close it, install your add-ons, then use **Menu → Restore…**.
 Names and pictures go back into the add-ons that are installed; the summary lists the ones that
 aren't. **Undo** puts everything back as it was, right away or later from the same menu entry.
+**Cancel** while it runs leaves everything as it was, and so does running out of disk space. If even
+putting things back fails, free some space and use **Undo**.
+
+**After an update:** if the app was open while its Flatpak was updated, a bar offers **Restart**.
 
 ## 5. If it doesn't show up
 

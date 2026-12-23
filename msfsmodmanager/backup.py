@@ -18,6 +18,7 @@ restore is kept, so it can be undone later too.
 """
 import hashlib
 import json
+import contextlib
 import os
 import re
 import shutil
@@ -52,6 +53,10 @@ CHUNK = 1 << 20
 
 class BackupError(core.InstallError):
     pass
+
+
+class Incomplete(BackupError):
+    """A restore failed and not everything could be put back yet: it can still be undone."""
 
 
 class Cancelled(BackupError):
@@ -643,9 +648,13 @@ class Journal:
     def start(cls, folder, meta):
         j = cls(folder)
         shutil.rmtree(folder, ignore_errors=True)
-        os.makedirs(folder)
-        j.meta = meta
-        j._line({"meta": meta})
+        try:
+            os.makedirs(folder)
+            j.meta = meta
+            j._line({"meta": meta})
+        except BaseException:       # nothing was changed yet: leave no "interrupted restore" behind
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         return j
 
     @classmethod
@@ -732,7 +741,9 @@ class Journal:
                     changed.add(p)
                     skip.update(e["groups"])
         errors, touched, left = [], {}, set()
-        for p, e in reversed(list(self.entries.items())):
+        # new files go first: removing them frees room for putting the old ones back
+        order = sorted(reversed(list(self.entries.items())), key=lambda pe: bool(pe[1]["copy"]))
+        for p, e in order:
             if p in changed or skip & set(e["groups"]):
                 left.add(e["pkg"][0] if e["pkg"] else os.path.basename(p))
                 continue
@@ -745,9 +756,7 @@ class Journal:
                     shutil.rmtree(path, ignore_errors=True)
                 elif e["copy"]:
                     os.makedirs(os.path.dirname(path), exist_ok=True)
-                    tmp = path + ".mlm-tmp"
-                    shutil.copy2(os.path.join(self.folder, e["copy"]), tmp)
-                    os.replace(tmp, path)
+                    _copy(os.path.join(self.folder, e["copy"]), path, shutil.copy2)
                 elif os.path.lexists(path):
                     os.remove(path)
                 for d in e["made"]:
@@ -811,7 +820,21 @@ class Summary:
     missing: list = field(default_factory=list)     # add-ons in the backup that aren't installed
 
 
-def _unpack(b, wanted, folder, progress):
+def _stop(cancelled):
+    if cancelled and cancelled():
+        raise Cancelled("the restore was cancelled")
+
+
+def _staging():
+    return os.path.join(core.DATA_HOME, "restore-staging")
+
+
+def clean_staging():
+    """Drop what an interrupted restore unpacked (it can be gigabytes). Never the undo journal."""
+    shutil.rmtree(_staging(), ignore_errors=True)
+
+
+def _unpack(b, wanted, folder, progress, cancelled=None):
     """Unpack the chosen parts into the staging folder. Reading a file to its end also checks it."""
     todo = [i for i in b.zip.infolist() if _kind(i.filename)[0] in wanted]
     total = sum(i.file_size for i in todo)
@@ -822,6 +845,7 @@ def _unpack(b, wanted, folder, progress):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with b.zip.open(i) as src, open(dst, "xb") as out:
             for chunk in iter(lambda: src.read(CHUNK), b""):
+                _stop(cancelled)
                 out.write(chunk)
                 done += len(chunk)
                 if progress:
@@ -836,9 +860,9 @@ def _unpack(b, wanted, folder, progress):
             raise BackupError(f"a picture in the backup isn't an image: {i.filename[:120]}")
 
 
-def restore(b, parts, community=None, progress=None):
+def restore(b, parts, community=None, progress=None, cancelled=None):
     """Restore the chosen parts of an opened backup. If anything goes wrong, every file is put
-    back as it was and the error is raised."""
+    back as it was and the error is raised. cancelled() returning True stops it the same way."""
     parts = [p for p in b.parts if p in parts]
     if not parts:
         raise BackupError("choose at least one part to restore")
@@ -848,13 +872,13 @@ def restore(b, parts, community=None, progress=None):
         raise BackupError("an earlier restore was interrupted. Undo it first")
     community = community or core.community_path()
     os.makedirs(core.DATA_HOME, exist_ok=True)
-    stage = os.path.join(core.DATA_HOME, "restore-staging")
+    stage = _staging()
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage)
     j = None
     try:
         try:
-            _unpack(b, parts, stage, progress)
+            _unpack(b, parts, stage, progress, cancelled)
         except (zipfile.BadZipFile, EOFError, RuntimeError, NotImplementedError, zipfile.zlib.error) as e:
             raise BackupError(f"the backup is damaged ({e}). Nothing was changed")
         if core.sim_running():                  # unpacking can take a while
@@ -862,27 +886,31 @@ def restore(b, parts, community=None, progress=None):
         j = Journal.start(_undo_dir() + ".new", {"restored": time.strftime("%Y-%m-%d %H:%M"),
                                                  "created": b.manifest["created"]})
         out = Summary()
+        _stop(cancelled)
         if "settings" in parts:
             community = _restore_settings(b, j, out, community)
         for part, fn in (("linux", _restore_linux), ("exe", _restore_exe), ("maddog", _restore_maddog),
                          ("names", _restore_names), ("pictures", _restore_pictures),
                          ("converted", _restore_converted)):
             if part in parts:
+                _stop(cancelled)
                 fn(b, j, out, community, stage)
         for name, part in SAFETY_COPIES.items():
             dst = os.path.join(core.DATA_HOME, "backups", name)
             if part in parts and not os.path.exists(dst) and os.path.isfile(os.path.join(stage, "backups", name)):
                 _put_file(j, os.path.join(stage, "backups", name), dst)
+        _stop(cancelled)
         j.finish()
         shutil.rmtree(_undo_dir(), ignore_errors=True)
         os.rename(j.folder, _undo_dir())
     except BaseException as e:
+        shutil.rmtree(stage, ignore_errors=True)   # first: putting files back may need the room
         if j:
             j.after = None
             try:
                 j.undo(community)
             except BackupError as bad:
-                raise BackupError(f"restoring failed ({e}), and {bad}") from e
+                raise Incomplete(f"restoring stopped ({e}), and {bad}") from e
             finally:
                 core.community_path(refresh=True)
         if isinstance(e, OSError):
@@ -900,19 +928,28 @@ def _count(n, one, many=None):
     return f"{n} {one if n == 1 else many or one + 's'}"
 
 
+def _copy(src, dst, how):
+    """Copy over `dst` in one step; a failure (a full disk) leaves no part file behind."""
+    tmp = dst + ".mlm-tmp"
+    try:
+        how(src, tmp)
+        os.replace(tmp, dst)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+
+
 def _put_file(j, src, dst, **kw):
     j.track(dst, **kw)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    tmp = dst + ".mlm-tmp"
-    shutil.copyfile(src, tmp)
-    os.replace(tmp, dst)
+    _copy(src, dst, shutil.copyfile)
 
 
 def _put_text(j, dst, text, **kw):
     j.track(dst, **kw)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    with open(dst, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    core.write_atomic(dst, text)
 
 
 def usable_community(path):

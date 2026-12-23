@@ -77,10 +77,7 @@ def _read(path):
 
 
 def _write(path, text):
-    tmp = path + ".mlm-tmp"
-    with open(tmp, "wb") as fh:
-        fh.write(text.encode("utf-8", "surrogateescape"))
-    os.replace(tmp, path)
+    core.write_atomic(path, text)
 
 
 def set_cfg_value(text, section, key, value):
@@ -130,10 +127,7 @@ def _put(subject, value):
             m.pop(subject.key, None)
         else:
             m[subject.key] = value
-        tmp = subject.path + ".mlm-tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(m, fh, indent=2, ensure_ascii=False)
-        os.replace(tmp, subject.path)
+        core.write_atomic(subject.path, json.dumps(m, indent=2, ensure_ascii=False))
         return                                  # manifest.json isn't listed in layout.json
     _write(subject.path, set_cfg_value(_read(subject.path), subject.section, subject.key, value))
     core.update_layout_files(subject.pkg_root, [subject.rel])
@@ -153,10 +147,9 @@ def rename(subject, new):
         had = core.read_json(subject.record_path).get("had_key", True)
     _put(subject, new)
     os.makedirs(_home(), exist_ok=True)
-    with open(subject.record_path, "w") as fh:
-        json.dump({"package": subject.package, "file": subject.rel, "key": subject.key,
-                   "original": original if had else subject.current, "had_key": had,
-                   "renamed_to": new}, fh, indent=2)
+    core.write_atomic(subject.record_path, json.dumps(
+        {"package": subject.package, "file": subject.rel, "key": subject.key,
+         "original": original if had else subject.current, "had_key": had, "renamed_to": new}, indent=2))
     return new
 
 

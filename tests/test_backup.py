@@ -503,6 +503,92 @@ class FailureTest(Base):
         self.assertEqual(tree(self.top), before)
 
 
+class CancelAndFullDiskTest(Base):
+    def target(self, name):
+        self.machine(name)
+        self.livery()
+        self.maddog(0, 10)
+        core.save_settings(picture_size="small")
+        return tree(self.top)
+
+    def test_cancel_at_every_step(self):
+        self.fill()
+        self.save()
+        for n in range(500):
+            before = self.target(f"c{n}")
+            left = [n]
+
+            def cancelled():
+                left[0] -= 1
+                return left[0] < 0
+            try:
+                with backup.open_backup(self.file) as b:
+                    backup.restore(b, tuple(backup.PARTS), cancelled=cancelled)
+            except backup.Cancelled:
+                self.assertEqual(tree(self.top), before, n)
+                self.assertIsNone(backup.last_restore())
+                self.assertFalse(os.path.exists(os.path.join(self.data, "restore-staging")))
+            else:
+                break
+        self.assertGreater(n, 8)
+
+    def test_half_written_copy_leaves_nothing(self):
+        self.fill()
+        self.save()
+        before = self.target("h")
+
+        def part(src, dst, **kw):
+            with open(dst, "wb") as fh:
+                fh.write(b"half")
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(backup.shutil, "copyfile", part), \
+                self.assertRaisesRegex(backup.BackupError, "put back"):
+            self.restore()
+        self.assertEqual(tree(self.top), before)
+
+    def test_failed_rollback_stays_undoable(self):
+        self.fill()
+        self.save()
+        before = self.target("r")
+
+        def boom(*a):
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(backup, "_restore_converted", boom), \
+                mock.patch.object(backup.shutil, "copy2", self.copy_then_fail(boom)), \
+                self.assertRaises(backup.Incomplete):
+            self.restore()
+        self.assertTrue(backup.last_restore()[2])
+        backup.undo_last()
+        self.assertEqual(tree(self.top), before)
+
+    def copy_then_fail(self, boom):
+        """copy2 that works while the journal saves copies, and fails while putting them back."""
+        real = shutil.copy2
+
+        def copy(src, dst, **kw):
+            if dst.endswith(".mlm-tmp"):
+                boom()
+            return real(src, dst, **kw)
+        return copy
+
+    def test_journal_that_cannot_start_leaves_nothing(self):
+        self.fill()
+        self.save()
+        before = self.target("j")
+        with mock.patch.object(backup.Journal, "_line", side_effect=OSError(28, "full")), \
+                self.assertRaises(backup.BackupError):
+            self.restore()
+        self.assertEqual(tree(self.top), before)
+        self.assertIsNone(backup.last_restore())
+
+    def test_settings_survive_a_full_disk(self):
+        core.save_settings(picture_size="large")
+        with mock.patch.object(core.os, "replace", side_effect=OSError(28, "full")), self.assertRaises(OSError):
+            core.save_settings(picture_size="small")
+        self.assertEqual(core.load_settings()["picture_size"], "large")
+        self.assertEqual(os.listdir(self.cfg), ["settings.json"])
+
+
 class UntrustedTest(Base):
     def make(self, files, manifest=None):
         m = {"format": 1, "addons": [], "pictures": {}}

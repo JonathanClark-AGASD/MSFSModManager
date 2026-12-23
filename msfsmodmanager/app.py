@@ -54,6 +54,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             self.sort_modes = dict.fromkeys(("aircraft", "all", "addons"), os.environ["MLM_SORT"])
         self.dates, self.new_names = {}, set()
         self._init_select()
+        backup.clean_staging()
         self.connect("close-request", self._on_close)
         GLib.timeout_add_seconds(10, self._watch_sim)
 

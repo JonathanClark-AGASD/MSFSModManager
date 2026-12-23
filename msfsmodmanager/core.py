@@ -7,6 +7,7 @@ Package kinds an archive can contain:
   * maddog legacy     - 2020-style Maddog package (aircraft.cfg, base_container
                         ..\\MaddogX20th[83|88], DDS textures); converted to native
 """
+import contextlib
 import configparser
 import glob
 import json
@@ -116,6 +117,21 @@ def find_prefix():
     return None
 
 
+def write_atomic(path, data):
+    """Replace a file with `data` (str or bytes) all at once: a full disk or a crash leaves the
+    old file whole, and nothing half-written behind."""
+    real = os.path.realpath(path)
+    tmp = real + ".mlm-tmp"
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data.encode("utf-8", "surrogateescape") if isinstance(data, str) else data)
+        os.replace(tmp, real)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+
+
 def load_settings():
     s = read_json(SETTINGS_FILE)
     return s if isinstance(s, dict) else {}
@@ -126,8 +142,7 @@ def save_settings(**changes):
     s.update(changes)
     s = {k: v for k, v in s.items() if v not in (None, "")}
     os.makedirs(CONFIG_HOME, exist_ok=True)
-    with open(SETTINGS_FILE, "w") as fh:
-        json.dump(s, fh, indent=2)
+    write_atomic(SETTINGS_FILE, json.dumps(s, indent=2))
 
 
 def detect_community_path():
@@ -529,15 +544,13 @@ def write_layout(pkg):
             content.append({"path": rel, "size": st.st_size,
                             "date": int((st.st_mtime + 11644473600) * 10_000_000)})
     content.sort(key=lambda e: e["path"])
-    with open(os.path.join(pkg, "layout.json"), "w") as fh:
-        json.dump({"content": content}, fh, indent=2)
+    write_atomic(os.path.join(pkg, "layout.json"), json.dumps({"content": content}, indent=2))
     total = sum(e["size"] for e in content)
     mf = os.path.join(pkg, "manifest.json")
     m = read_json(mf)
     if isinstance(m, dict) and "total_package_size" in m:
         m["total_package_size"] = f"{total:020d}"
-        with open(mf, "w") as fh:
-            json.dump(m, fh, indent=2)
+        write_atomic(mf, json.dumps(m, indent=2))
     return total
 
 
@@ -1592,11 +1605,7 @@ def write_ini_values(path, changes, backup_dir=None):
                 lines[i] = f"{k}={left.pop((section, k))}"
     if left:
         raise InstallError("settings not found in the file: " + ", ".join(k for _, k in left))
-    data = nl.join(lines).encode("utf-8")
-    tmp = path + ".mlm-tmp"
-    with open(tmp, "wb") as fh:
-        fh.write(data)
-    os.replace(tmp, path)
+    write_atomic(path, nl.join(lines).encode("utf-8"))
 
 
 def update_layout_files(pkg, rels):
@@ -1622,10 +1631,7 @@ def update_layout_files(pkg, rels):
             by_path[rel] = e
         e["size"] = st.st_size
         e["date"] = int((st.st_mtime + 11644473600) * 10_000_000)
-    tmp = lay_path + ".mlm-tmp"
-    with open(tmp, "w") as fh:
-        json.dump(lay, fh, indent=2)
-    os.replace(tmp, lay_path)
+    write_atomic(lay_path, json.dumps(lay, indent=2))
 
 
 def update_layout_entry(pkg, rel):

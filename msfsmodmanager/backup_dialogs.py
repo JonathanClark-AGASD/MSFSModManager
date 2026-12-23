@@ -374,16 +374,30 @@ class RestoreDialog(_Dialog):
         dlg.present(self)
 
     def restore(self, parts):
-        self.show_busy("Restoring…")
+        self.show_busy("Restoring…", can_stop=True)
         b = self.backup
 
         def done(out, error):
             self.win.after_restore()
-            if error:
-                self.problem("Nothing was restored", error, ("Back", "suggested-action", self._contents))
+            if error and failed[0]:
+                self.problem("Not everything could be put back",
+                             f"{error}\n\nFree some space or fix the problem, then undo the restore.",
+                             ("Undo…", "suggested-action", self.confirm_undo))
+            elif error:
+                self.problem("Restore cancelled" if self.stopped else "Nothing was restored",
+                             "Everything is as it was before." if self.stopped else error,
+                             ("Back", "suggested-action", self._contents))
             else:
                 self._summary(out)
-        self.run(lambda: backup.restore(b, parts, progress=self.on_progress), done)
+        failed = [False]                        # True: the rollback itself didn't finish
+
+        def work():
+            try:
+                return backup.restore(b, parts, progress=self.on_progress, cancelled=lambda: self.stopped)
+            except backup.Incomplete:
+                failed[0] = True
+                raise
+        self.run(work, done)
 
     def _summary(self, out):
         grp = Adw.PreferencesGroup(title="Restored")

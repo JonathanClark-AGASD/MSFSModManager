@@ -53,6 +53,7 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
   `ROW_THUMB_W/H` change at runtime, so use `widgets.ROW_THUMB_W`), `installdialog.py`
   (InstallDialog, `ask_start_options`), `dialogs.py` (Help, Add Program, Installer, Picture).
   Put new UI in the module of its tab; a new mixin module must not import `app`.
+- `sorting.py`: sort orders and install dates (the "New" tag).
 - `aircraft.py`, `storage.py`, `store.py` (MSFS Store list), `convert.py` (2020→2024 livery
   converter + Revert), `ktx.py` (DDS→KTX2), `names.py` (rename), `pictures.py`, `companions.py`
   (exe.xml side programs), `installers.py` (Windows installers in the prefix), `help.py`
@@ -60,7 +61,8 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
 - `backup.py` (Back Up / Restore: the file format, checks, the undo journal; no GTK) and
   `backup_dialogs.py` (its two dialogs). Anything new the app stores belongs in a backup too:
   add it to `_collect`, `_PATTERNS` and a `_restore_…` step.
-- `tests/test_core.py`: unittest, synthetic temp folders, needs no sim.
+- `tests/test_*.py`: unittest, synthetic temp folders, needs no sim. A new test module imports
+  `_sandbox` before the app, so tests never write the real settings.
 - `io.github.JonathanClark_AGASD.MSFSModManager.yml`: Flatpak manifest.
   `data/…metainfo.xml`: release notes per version (`appstreamcli validate`).
 
@@ -98,7 +100,7 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
   `MLM_PREFS=1`, `MLM_SELECT=<n>|all` (select mode on the shown tab; `MLM_SELECT_ASK=1` also opens the
-  removal dialog), `MLM_SIZE=<w>x<h>` (window size), `MLM_BACK_UP=1|<file to save>`, `MLM_RESTORE=1|<backup>`
+  removal dialog), `MLM_SIZE=<w>x<h>` (window size), `MLM_SORT=name|size|date` (every tab's sort order, not saved), `MLM_BACK_UP=1|<file to save>`, `MLM_RESTORE=1|<backup>`
   (with `MLM_RESTORE_NOW=ask|go`; `go` restores, so scratch sims only), `MLM_ADD_PROGRAM=1`, `MLM_PROGRAM_OPTIONS=<exe path>`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,
   `MLM_ADDON_FILTER=Conflicts` (duplicate airports), `MLM_KEEP=<package or Store id>` (Keep This
   One on a conflict: it switches add-ons off, so scratch sims only).

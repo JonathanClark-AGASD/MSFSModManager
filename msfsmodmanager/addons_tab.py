@@ -19,8 +19,9 @@ from . import core  # noqa: E402
 from . import installers  # noqa: E402
 from . import signature  # noqa: E402
 from . import names  # noqa: E402
+from . import sorting  # noqa: E402
 from . import store  # noqa: E402
-from .widgets import THUMBS, only2024_pill, pill, placeholder_picture, plural  # noqa: E402
+from .widgets import THUMBS, new_pill, only2024_pill, pill, placeholder_picture, plural  # noqa: E402
 from .installdialog import ask_start_options  # noqa: E402
 from .dialogs import AddProgramDialog, InstallerDialog  # noqa: E402
 from . import widgets  # noqa: E402
@@ -128,7 +129,7 @@ class AddonsTabMixin:
         self.addon_status.add_css_class("dim-label")
         bar.append(self.addon_status)
         side, self.addon_search = self._search_side("Search add-ons", self._apply_addon_filter)
-        bar.append(self._select_toggle())
+        bar.append(self._list_tools("addons", self._fill_addons))
         bar.append(side)
         page.append(bar)
         self.conflict_banner = Adw.Banner(button_label="Show Conflicts")
@@ -201,7 +202,9 @@ class AddonsTabMixin:
             grp = Adw.PreferencesGroup(title=GLib.markup_escape_text(cat))
             grp.category = cat
             grp.rows = []
-            for p in sorted(by_cat[cat], key=lambda x: x.title.lower()):
+            for p in sorting.ordered(sorted(by_cat[cat], key=lambda x: x.title.lower()),
+                                     self.sort_modes.get("addons"), lambda p: p.title, lambda p: p.size,
+                                     lambda p: self.dates.get(p.name, 0)):
                 row = self._addon_row(p)
                 grp.add(row)
                 grp.rows.append(row)
@@ -400,6 +403,8 @@ class AddonsTabMixin:
                              margin_top=6, margin_bottom=6)
             icon.add_css_class("dim-label")
             row.add_prefix(icon)
+        if p.name in self.new_names:
+            row.add_suffix(new_pill())
         if p.only2024:
             row.add_suffix(only2024_pill())
         if not p.enabled:

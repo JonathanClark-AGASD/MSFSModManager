@@ -210,6 +210,11 @@ tab, tick what you want (**Select All** ticks what the search and side menu are 
 **Switch On**, **Switch Off** or **Remove…**. One **Undo** covers the lot. A livery pack is one tick;
 a single livery inside a pack can be removed but not switched. Press Escape to leave.
 
+**Sort and "New":** the list under **Select** sorts a tab by name, size (largest first) or date
+added (newest first), and each tab remembers its choice. Grouping stays as it is. An add-on the app
+installed is tagged **New** for 7 days. For anything you copied in yourself, "date added" is the
+folder's date when the app first saw it.
+
 ### Back up before a reinstall
 
 **Menu → Back Up…** in MSFS 24 Mod Manager saves its settings, profiles, renames, pictures and the

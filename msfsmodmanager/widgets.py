@@ -59,6 +59,7 @@ CSS = b"""
 .tag.builtin { background: alpha(@window_fg_color, 0.10); color: alpha(@window_fg_color, 0.75); }
 .tag.legacy { background: alpha(@warning_bg_color, 0.25); color: @warning_color; }
 .tag.converted { background: alpha(@success_bg_color, 0.25); color: @success_color; }
+.tag.new { background: @accent_bg_color; color: @accent_fg_color; }
 .tag.beta { background: alpha(@accent_bg_color, 0.25); color: @accent_color; }
 .conflict-tag { padding: 0; min-height: 0; background: none; }
 .tag.only2024 { background: alpha(@purple_3, 0.22); color: mix(@purple_4, @window_fg_color, 0.35); }
@@ -145,6 +146,13 @@ def pill(text, css=None):
     if css:
         lbl.add_css_class(css)
     return lbl
+
+
+def new_pill():
+    """Marks an add-on this app installed in the last week."""
+    tag = pill("New", "new")
+    tag.set_tooltip_text("Installed in the last 7 days")
+    return tag
 
 
 def only2024_pill():

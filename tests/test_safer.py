@@ -7,6 +7,8 @@ import unittest
 import zipfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _sandbox  # noqa: E402,F401
 from msfsmodmanager import core  # noqa: E402
 
 BAT = "!ENABLE_INTERACTIVE_AUDIO.bat"

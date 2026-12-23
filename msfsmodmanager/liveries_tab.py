@@ -11,12 +11,13 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from . import batch  # noqa: E402
 from . import convert  # noqa: E402
 from . import core  # noqa: E402
+from . import sorting  # noqa: E402
 from . import names  # noqa: E402
 try:
     from . import pictures  # needs GdkPixbuf, which the app has anyway
 except Exception:  # pragma: no cover
     pictures = None
-from .widgets import THUMBS, describe, only2024_pill, pill, placeholder_picture, plural, set_picture_size  # noqa: E402
+from .widgets import THUMBS, describe, new_pill, only2024_pill, pill, placeholder_picture, plural, set_picture_size  # noqa: E402
 from .installdialog import InstallDialogConvert  # noqa: E402
 from .dialogs import PictureDialog  # noqa: E402
 from . import widgets  # noqa: E402
@@ -32,7 +33,7 @@ class LiveriesTabMixin:
         self.all_status.add_css_class("dim-label")
         top.append(self.all_status)
         side, self.all_search = self._search_side("Search liveries", self._apply_all_search)
-        top.append(self._select_toggle())
+        top.append(self._list_tools("all", self._fill_all))
         top.append(side)
         page.append(top)
         self.all_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
@@ -125,6 +126,30 @@ class LiveriesTabMixin:
     def _livery_text(self, lv):
         n = self.livery_size(lv)
         return describe(lv) + (f" · {core.human_size(n)}" if n else "")
+
+    def _list_tools(self, page, refill):
+        """Select with the sort order under it: stacked, so narrow windows still fit."""
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.START)
+        col.append(self._select_toggle())
+        col.append(self._sort_control(page, refill))
+        return col
+
+    def _sort_control(self, page, refill):
+        """This tab's sort order, remembered in settings."""
+        keys = [k for k, _ in sorting.MODES]
+        drop = Gtk.DropDown.new_from_strings([label for _, label in sorting.MODES])
+        drop.set_valign(Gtk.Align.START)
+        drop.set_tooltip_text("Sort order")
+        drop.update_property([Gtk.AccessibleProperty.LABEL], ["Sort order"])
+        current = self.sort_modes.get(page)
+        drop.set_selected(keys.index(current) if current in keys else 0)
+
+        def changed(*_):
+            self.sort_modes[page] = keys[drop.get_selected()]
+            core.save_settings(sort={k: v for k, v in self.sort_modes.items() if v != "default"} or None)
+            refill()
+        drop.connect("notify::selected", changed)
+        return drop
 
     def _search_side(self, placeholder, on_change, switch=True):
         """A search field with the picture-size switch under it, for the right of a tab's bar."""
@@ -224,19 +249,28 @@ class LiveriesTabMixin:
             for lv in items:
                 if not lv.builtin:
                     packs.setdefault(lv.pkg_path, []).append(lv)
-            done = set()
+            done, units = set(), []          # (name, size, date, livery, package, pack?)
             for lv in sorted(items, key=lambda x: (not x.builtin, x.name.lower())):
                 pkg = self._pkg_by_path.get(lv.pkg_path)
+                date = self.dates.get(lv.package, 0)
                 if pkg is not None and len(packs.get(lv.pkg_path, ())) > 1:
                     if lv.pkg_path not in done:      # a pack: one row that opens to its liveries
                         done.add(lv.pkg_path)
-                        row = self._pack_row(pkg, sorted(packs[lv.pkg_path], key=lambda x: x.name.lower()))
-                        grp.rows.append(row)
-                        grp.add(row)
+                        units.append((pkg.title, pkg.size, date, lv, pkg, True))
                     continue
-                row = self._row(lv, pkg)
-                row.livery = lv
-                self._pick_livery(row, lv, pkg)
+                units.append((lv.name, self.livery_size(lv), date, lv, pkg, False))
+            mode = self.sort_modes.get("all")
+            for _name, _size, _date, lv, pkg, is_pack in sorting.ordered(
+                    units, mode, lambda u: u[0], lambda u: u[1], lambda u: u[2]):
+                if is_pack:
+                    lvs = sorted(packs[lv.pkg_path], key=lambda x: x.name.lower())
+                    if mode == "size":
+                        lvs = sorting.ordered(lvs, mode, lambda x: x.name, self.livery_size, None)
+                    row = self._pack_row(pkg, lvs)
+                else:
+                    row = self._row(lv, pkg)
+                    row.livery = lv
+                    self._pick_livery(row, lv, pkg)
                 grp.rows.append(row)
                 grp.add(row)
             grp.aircraft = ac
@@ -260,7 +294,8 @@ class LiveriesTabMixin:
         pic.set_margin_bottom(6)
         THUMBS.get(p.thumbnail or lvs[0].thumbnail, widgets.ROW_THUMB_W, widgets.ROW_THUMB_H, pic)
         exp.add_prefix(Adw.Clamp(child=pic, maximum_size=widgets.ROW_THUMB_W, tightening_threshold=widgets.ROW_THUMB_W))
-        suffixes = [only2024_pill()] if p.only2024 else []
+        suffixes = [new_pill()] if p.name in self.new_names else []
+        suffixes += [only2024_pill()] if p.only2024 else []
         if p.enabled:
             pick = self._package_picture_action(p)
             if pick:
@@ -322,6 +357,8 @@ class LiveriesTabMixin:
         row.add_prefix(Adw.Clamp(child=pic, maximum_size=widgets.ROW_THUMB_W, tightening_threshold=widgets.ROW_THUMB_W))
         if lv.only2024 and (pkg is not None or lv.builtin):   # a pack's liveries: the pack row has the tag
             row.add_suffix(only2024_pill())
+        if pkg is not None and not lv.builtin and lv.package in self.new_names:
+            row.add_suffix(new_pill())
         if lv.is_maddog and lv.variant:
             row.add_suffix(pill(core.VARIANT_LABEL[lv.variant]))
         if lv.legacy and not lv.builtin and (lv.is_maddog or lv.path in getattr(self, "convertible", {})):

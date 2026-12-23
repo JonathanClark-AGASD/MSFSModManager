@@ -22,7 +22,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 
-from . import core, ktx
+from . import core, ktx, sorting
 
 BETA = True
 MATCH_MIN = 0.5      # share of a livery's textures the 2024 aircraft must use
@@ -346,7 +346,9 @@ def convert_installed(livery, community=None, log=print, all_targets=None):
         raise core.InstallError(f"{livery.package} isn't installed any more")
     # the converted livery stays in the folder the original was in (Community or Community2024)
     home = core.community2024_path(community) if core.is_2024_folder(os.path.dirname(pkg)) else community
-    return convert(cfg, c.target, community, True, log, original=pkg, move_original=True, folder=home)
+    new = convert(cfg, c.target, community, True, log, original=pkg, move_original=True, folder=home)
+    sorting.carry(pkg, new)
+    return new
 
 
 def revert(package, community=None):
@@ -370,4 +372,5 @@ def revert(package, community=None):
     os.makedirs(back_to, exist_ok=True)
     shutil.move(orig, dest)
     shutil.rmtree(home, ignore_errors=True)
+    sorting.carry(package, dest)
     return dest

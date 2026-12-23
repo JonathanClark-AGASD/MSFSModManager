@@ -1135,6 +1135,8 @@ def install(source, community=None, replace=False, log=print, progress=None, lea
                 if st == "off" and path:
                     log(f"Switching the {pretty_aircraft(ac)} on")
                     health._switch_on(path, community)
+        from . import sorting
+        sorting.record(installed)
         try:   # keep screenshots/posters that came with the download as picture choices
             from . import pictures
             pictures.keep_download_images(root, [f.path for f in found], installed)

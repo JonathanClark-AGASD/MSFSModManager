@@ -10,6 +10,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from . import aircraft  # noqa: E402
 from . import batch  # noqa: E402
 from . import core  # noqa: E402
+from . import sorting  # noqa: E402
 from .widgets import pill, plural  # noqa: E402
 
 
@@ -27,7 +28,7 @@ class AircraftTabMixin:
         self.aircraft_status.set_valign(Gtk.Align.START)
         self.aircraft_status.set_margin_top(8)
         side, self.aircraft_search = self._search_side("Search aircraft", self._apply_aircraft_search)
-        bar.append(self._select_toggle())
+        bar.append(self._list_tools("aircraft", self._fill_aircraft))
         bar.append(side)
         page.append(bar)
         self.aircraft_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
@@ -43,7 +44,9 @@ class AircraftTabMixin:
     def _fill_aircraft(self):
         while (child := self.aircraft_box.get_first_child()) is not None:
             self.aircraft_box.remove(child)
-        mine = aircraft.installed_aircraft(self.packages, self.liveries)
+        mine = sorting.ordered(aircraft.installed_aircraft(self.packages, self.liveries),
+                               self.sort_modes.get("aircraft"), lambda a: a.package.title,
+                               lambda a: a.package.size, lambda a: self.dates.get(a.package.name, 0))
         stock = aircraft.default_aircraft() if core.community_path() else []
         local = sum(s.installed for s in stock)
         self.aircraft_status.set_label(f"{len(mine)} add-on · {len(stock)} stock"

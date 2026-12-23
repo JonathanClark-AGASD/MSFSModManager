@@ -13,6 +13,7 @@ from gi.repository import Adw, GLib, Gdk, Gio, Gtk, Pango  # noqa: E402
 
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
+from . import sorting  # noqa: E402
 from . import help as helpdoc  # noqa: E402
 from . import installers  # noqa: E402
 from . import names  # noqa: E402
@@ -269,6 +270,7 @@ class InstallerDialog(InstallDialog):
     def __init__(self, win, source, how):
         self.source, self.how = source, how
         self.prefix = core.find_prefix()
+        self.before = sorting.folders()
         super().__init__(win, [])
         self.set_title("Windows Installer")
 
@@ -350,6 +352,7 @@ class InstallerDialog(InstallDialog):
         self.close_btn.set_sensitive(True)
         self.set_can_close(True)
         self.set_title("Installer finished" if self.ok else "Installer closed")
+        sorting.record(sorting.folders() - self.before)
         self.win.refresh()
         if self.ok:
             self.win.toast("Installer finished. Anything it added to Community is listed now.")

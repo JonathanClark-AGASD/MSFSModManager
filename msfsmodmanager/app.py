@@ -16,6 +16,7 @@ from . import backup  # noqa: E402
 from . import batch  # noqa: E402
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
+from . import sorting  # noqa: E402
 from . import installers  # noqa: E402
 from . import launcher  # noqa: E402
 from . import names  # noqa: E402
@@ -40,6 +41,12 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.liveries = []
         self.variant = "all"
         self.pending_removals = []
+        self.sort_modes = core.load_settings().get("sort")
+        if not isinstance(self.sort_modes, dict):
+            self.sort_modes = {}
+        if os.environ.get("MLM_SORT"):   # screenshot testing: every tab's sort order, not saved
+            self.sort_modes = dict.fromkeys(("aircraft", "all", "addons"), os.environ["MLM_SORT"])
+        self.dates, self.new_names = {}, set()
         self._init_select()
         self.connect("close-request", self._on_close)
         GLib.timeout_add_seconds(10, self._watch_sim)
@@ -156,6 +163,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.outer.set_visible_child_name("app" if found else "setup")
         self.liveries = core.scan_all()
         self.packages = core.scan_packages()
+        sorting.note(self.packages)
+        self.dates, self.new_names = sorting.dates(), sorting.new_names()
         self._livery_sizes = {}
         self._study_conversions()
         self._fill_all()

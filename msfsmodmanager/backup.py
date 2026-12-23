@@ -133,6 +133,15 @@ def _clean_settings(s):
                               for k in ("enabled", "disabled")}
     if profiles:
         out["profiles"] = profiles
+    sort = s.get("sort") if isinstance(s.get("sort"), dict) else {}
+    sort = {k: v for k, v in sort.items() if k in ("aircraft", "all", "addons") and v in ("name", "size", "date")}
+    if sort:
+        out["sort"] = sort
+    installed = s.get("installed") if isinstance(s.get("installed"), dict) else {}
+    installed = {n: t for n, t in installed.items()
+                 if _simple(n) and type(t) in (int, float) and 0 < t < 1e11}
+    if installed:
+        out["installed"] = installed
     linux = _clean_linux(s.get("linux_programs"))
     if linux:
         out["linux_programs"] = linux
@@ -914,7 +923,13 @@ def usable_community(path):
 def _restore_settings(b, j, out, community):
     s = b.settings
     j.track(core.SETTINGS_FILE)
-    change = {"profiles": s.get("profiles"), "picture_size": s.get("picture_size")}
+    change = {"profiles": s.get("profiles"), "picture_size": s.get("picture_size"), "sort": s.get("sort")}
+    if s.get("installed"):   # added to the dates known here; the later install of the two counts
+        here = core.load_settings().get("installed")
+        here = dict(here) if isinstance(here, dict) else {}
+        for name, when in s["installed"].items():
+            here[name] = max(when, here.get(name, 0))
+        change["installed"] = here
     path = s.get("community_path")
     if usable_community(path):
         change["community_path"] = community = path

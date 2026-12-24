@@ -60,6 +60,9 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
   (renders `data/help/manual-install.md` and maps error messages to its pages),
   `runlog.py` (keeps the end of a started program's output), `selfupdate.py` (notices a Flatpak
   update and restarts).
+- `vr.py` (Launch in VR: WiVRn's state over D-Bus, `Preflight`, the launch option check; no GTK) and
+  `vr_dialog.py`. WiVRn's OpenXR runtime file only exists while a headset is connected, and Steam passes
+  it on only while the sim starts, so the sim must never be started first.
 - `backup.py` (Back Up / Restore: the file format, checks, the undo journal; no GTK) and
   `backup_dialogs.py` (its two dialogs). Anything new the app stores belongs in a backup too:
   add it to `_collect`, `_PATTERNS` and a `_restore_…` step.
@@ -102,7 +105,8 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
-  `MLM_PREFS=1`, `MLM_FAILURE=1|open` (a really failing host program: the Details dialog),
+  `MLM_PREFS=1`, `MLM_VR=<state from vr.STATES>|missing` (the Launch in VR dialog, starts nothing;
+  `MLM_VR_OPTION=1` adds the launch option warning), `MLM_VR_ASK=1` (Headset not connected; don't answer it), `MLM_FAILURE=1|open` (a really failing host program: the Details dialog),
   `MLM_UPDATED=1` (the restart banner), `MLM_CHOOSE_FOLDER=<folder>` (as if picked as Community;
   scratch sims only, an ordinary folder is saved), `MLM_INSTALL=<download>` (installs it, scratch
   sims only; `MLM_INSTALL_HELP=1` then presses its Help button), `MLM_CLEAR_CACHE=1` (the rolling cache confirmation; point `HOME` at a fake Steam

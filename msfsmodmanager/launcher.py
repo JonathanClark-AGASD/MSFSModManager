@@ -36,6 +36,7 @@ class Launch:
     def __init__(self, proc, timeout=TIMEOUT, clock=time.monotonic):
         self.proc, self.clock = proc, clock
         self.deadline = clock() + timeout
+        self.vr = self.lost_headset = False     # set by the window for a VR start
         self.programs = []        # [(name, Popen)] started once the sim ran, to watch for failures
 
     def tick(self):

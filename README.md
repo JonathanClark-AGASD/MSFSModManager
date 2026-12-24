@@ -54,6 +54,10 @@ Every tab has a side menu on the left for what it lists.
   while the sim is closed, with **Undo** for most.
 - **Launch MSFS** (top bar): starts the sim through Steam, optionally after switching to a profile
   from its menu, then starts the Linux side programs switched to start with it.
+- **Launch in VR…** (in the Launch MSFS menu): for a headset used with
+  [WiVRn](https://github.com/WiVRn/WiVRn). It opens WiVRn, waits until the headset is connected and only
+  then starts the sim, because MSFS can't use a headset that was connected after it started. **Launch
+  MSFS** also asks first if WiVRn is open without a headset.
 - **Side Programs** (Add-ons tab): the Windows programs MSFS starts with it (its `exe.xml`), such as
   CabinSim, CrossCheck or an aircraft's helper app. Switch one off, take it off the list, or
   **Add Program…** from the ones installed in the sim's Windows setup. **Launch** starts one right

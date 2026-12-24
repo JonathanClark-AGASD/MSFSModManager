@@ -210,6 +210,10 @@ SayIntentions, GSX's Couatl). Those programs must run in the same prefix while M
   usually need `--no-sandbox --disable-gpu` under Proton. A Linux program such as an AppImage can be
   listed too. MSFS can't start it, so use **Launch**, or switch it on and start the sim with
   **Launch MSFS** in the top bar (its menu starts with a profile). Keep the app open until the sim runs.
+- VR with WiVRn: connect the headset before MSFS starts, or the sim can't switch to VR until you restart
+  it. **Launch in VR…** in the **Launch MSFS** menu keeps to that order: it opens WiVRn, waits for the
+  headset, then starts the sim. In the cockpit, Ctrl+Tab switches to VR. Starting MSFS from Steam itself
+  skips these checks.
 - If Launch MSFS, a side program or a Windows installer fails, the message has a **Details** section
   with the exit code and the last of what the program printed, and a **Copy** button for asking for
   help. Your home folder is shown as `~`.

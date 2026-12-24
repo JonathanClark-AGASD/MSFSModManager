@@ -23,10 +23,12 @@ from . import launcher  # noqa: E402
 from . import names  # noqa: E402
 from . import runlog  # noqa: E402
 from . import selfupdate  # noqa: E402
+from . import vr  # noqa: E402
 from .backup_dialogs import BackupDialog, RestoreDialog  # noqa: E402
 from .widgets import APP_ID, CSS, PROJECT_URL, THUMBS, plural, set_picture_size  # noqa: E402
 from .installdialog import InstallDialog, ask_start_options  # noqa: E402
 from .dialogs import AddProgramDialog, HelpDialog, InstallerDialog, failure_dialog, shortcuts_dialog  # noqa: E402
+from .vr_dialog import VrDialog  # noqa: E402
 from .sidemenu import SideMenuMixin  # noqa: E402
 from .select_tab import SelectMixin  # noqa: E402
 from .aircraft_tab import AircraftTabMixin  # noqa: E402
@@ -73,9 +75,10 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         hb.pack_start(add)
         self.install_button = add
         self.launching = None       # a launcher.Launch while the sim is starting
+        self.checking_vr = False    # while an ordinary start checks for WiVRn without a headset
         self.play_menu = Gio.Menu()
         self.play_button = Adw.SplitButton(menu_model=self.play_menu,
-                                           dropdown_tooltip="Start MSFS with an add-on profile")
+                                           dropdown_tooltip="Start MSFS in VR or with an add-on profile")
         self.play_content = Adw.ButtonContent(icon_name="media-playback-start-symbolic", label="Launch MSFS")
         self.play_button.set_child(self.play_content)
         self.play_button.connect("clicked", lambda *_: self.launch_sim())
@@ -83,6 +86,9 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         act = Gio.SimpleAction.new("launch-profile", GLib.VariantType.new("s"))
         act.connect("activate", lambda _a, v: self.launch_sim(v.get_string()))
         self.add_action(act)
+        self.vr_action = Gio.SimpleAction.new("launch-vr", None)
+        self.vr_action.connect("activate", lambda *_: self.launch_vr())
+        self.add_action(self.vr_action)
         menu = Gio.Menu()
         menu.append("Refresh", "win.refresh")
         menu.append("Preferences", "win.preferences")
@@ -214,9 +220,46 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.play_content.set_label(label)
         self.play_button.set_tooltip_text(tip)
         self.play_button.set_sensitive(ready)
+        self.vr_action.set_enabled(ready)
 
-    def launch_sim(self, profile=None):
-        if self.launching:
+    def launch_vr(self, profile=None):
+        """Start the sim once WiVRn has a headset connected (see vr.py for why the order matters)."""
+        if not self.launching and not self.checking_vr:
+            VrDialog(self, profile).present(self)
+
+    def _ask_vr(self, profile):
+        dlg = Adw.AlertDialog(
+            heading="Headset not connected",
+            body="WiVRn is open, but no headset is connected to it. If MSFS starts now, it can't switch to "
+                 "VR until you restart it.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("flat", "Start Without VR")
+        dlg.add_response("vr", "Wait for Headset")
+        dlg.set_response_appearance("vr", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("vr")
+        dlg.set_close_response("cancel")
+        dlg.connect("response", lambda _d, resp: self.launch_vr(profile) if resp == "vr" else
+                    self.launch_sim(profile, checked=True) if resp == "flat" else None)
+        dlg.present(self)
+
+    def _check_vr(self, profile):
+        """Before an ordinary start: WiVRn open without a headset means VR was probably wanted."""
+        self.checking_vr = True
+
+        def done(state):
+            self.checking_vr = False
+            if state in ("waiting", "no-runtime"):
+                self._ask_vr(profile)
+            else:
+                self.launch_sim(profile, checked=True)
+            return False
+        threading.Thread(target=lambda: GLib.idle_add(done, vr.status()), daemon=True).start()
+
+    def launch_sim(self, profile=None, vr_start=False, checked=False):
+        if self.launching or self.checking_vr:
+            return
+        if not vr_start and not checked:
+            self._check_vr(profile)
             return
         try:
             self.launching, result = launcher.begin(profile)
@@ -227,7 +270,9 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             else:
                 self._update_play()
             return
-        self.toast((self._profile_message(profile, *result) + ". " if result else "") + "Starting MSFS…")
+        self.launching.vr = vr_start
+        self.toast((self._profile_message(profile, *result) + ". " if result else "")
+                   + ("Starting MSFS… Press Ctrl+Tab in the cockpit for VR" if vr_start else "Starting MSFS…"))
         if profile:
             self.refresh()
         self._update_play()
@@ -242,6 +287,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             except Exception as e:      # never leave the button stuck on Starting
                 traceback.print_exc()
                 got = "error", [], [str(e)]
+            if got[0] == "running" and launch.vr and vr.status() != "ready":
+                launch.lost_headset = True
             GLib.idle_add(self._launch_ticked, *got)
         threading.Thread(target=work, daemon=True).start()
         return False
@@ -263,6 +310,13 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             self.toast(f"Couldn't start {'; '.join(failed)}")
         elif started:
             self.toast(f"Started {', '.join(started)}")
+        if launch.lost_headset:
+            dlg = Adw.AlertDialog(
+                heading="Headset disconnected",
+                body="The headset disconnected while MSFS was starting. Connect it again in WiVRn. If Ctrl+Tab "
+                     "then shows a black screen, quit MSFS and use Launch in VR again.")
+            dlg.add_response("ok", "OK")
+            dlg.present(self)
         self._update_play(True if state == "running" else None)
         return False
 
@@ -438,6 +492,9 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             menu.append_submenu("Delete Profile", dels)
         self.profile_btn.set_menu_model(menu)
         self.play_menu.remove_all()
+        in_vr = Gio.Menu()
+        in_vr.append("Launch in VR…", "win.launch-vr")
+        self.play_menu.append_section(None, in_vr)
         sec = Gio.Menu()
         for n in names:
             item = Gio.MenuItem.new(n, None)
@@ -733,6 +790,14 @@ class App(Adw.Application):
             GLib.timeout_add(1500, act)
         if os.environ.get("MLM_CLEAR_CACHE"):  # screenshot testing: the confirmation (scratch sims only)
             GLib.timeout_add(1800, lambda: (win.confirm_clear_cache(), False)[1])
+        if os.environ.get("MLM_VR"):  # screenshot testing: the dialog in this state (starts nothing)
+            VrDialog._poll = lambda _self: False
+            dlg = VrDialog(win)
+            dlg.show_state(os.environ["MLM_VR"])
+            dlg.option_group.set_visible(bool(os.environ.get("MLM_VR_OPTION")))
+            dlg.present(win)
+        if os.environ.get("MLM_VR_ASK"):  # screenshot testing: the question (don't answer it)
+            win._ask_vr(None)
         if os.environ.get("MLM_PREFS"):  # screenshot testing
             win.show_preferences()
         if os.environ.get("MLM_MADDOG_SETTINGS"):  # screenshot testing

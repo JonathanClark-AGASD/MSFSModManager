@@ -178,7 +178,7 @@ class ControlsTest(Base):
         with backup.open_backup(self.file, self.c) as b:
             self.assertEqual((b.manifest["format"], b.counts["controls"]), (2, 3))
         out = self.restore(("controls",))
-        self.assertEqual(out.done, ["1 control layout note", "1 controller check-up", "1 axis name"])
+        self.assertEqual(out.done, ["1 control layout note", "1 controller check-up", "1 control name"])
         self.assertEqual(controllers.axis_names("Yoke"), {2: "Lever", 4: "Mini-stick"})
         self.assertEqual(controls.load_notes(), [other, self.NOTE])
         self.assertEqual([r["when"] for r in controllers.results()], ["2026-02-02 10:00", "2026-01-01 10:00"])

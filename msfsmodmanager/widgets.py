@@ -62,6 +62,7 @@ CSS = b"""
 .tag.converted { background: alpha(@success_bg_color, 0.25); color: @success_color; }
 .tag.new { background: @accent_bg_color; color: @accent_fg_color; }
 .tag.beta { background: alpha(@accent_bg_color, 0.25); color: @accent_color; }
+.tag.light { padding: 4px 10px; }
 .conflict-tag { padding: 0; min-height: 0; background: none; }
 .tag.only2024 { background: alpha(@purple_3, 0.22); color: mix(@purple_4, @window_fg_color, 0.35); }
 .row-thumb { border-radius: 6px; }

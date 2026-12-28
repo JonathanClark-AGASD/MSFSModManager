@@ -118,13 +118,18 @@ class Buttons(unittest.TestCase):
                                              (2, 4, True), (2.1, 4, False), (2.6, 4, True), (2.7, 4, False)]))
         self.assertEqual([(f.level, f.title) for f in got], [("bad", "Button 3"), ("ok", "1 button works")])
 
+    def test_own_names(self):
+        press = [(1, 3, True), (1.2, 3, False), (1.23, 3, True), (2, 4, True), (2.1, 4, False), (3, 4, True), (4, 5, True)]
+        got = k.buttons(k.Recording(presses=press, names={"b3": "Gear up", "b4": "Flaps"}))
+        self.assertEqual((got[0].title, got[1].text), ("Gear up (3)", "Flaps (4), 2×; 5"))
+
     def test_none(self):
         self.assertEqual(k.buttons(k.Recording())[0].level, "info")
 
 
 FAKE = """
 import json, sys, time
-print(json.dumps({"axes": {"0": [0, -100, 100, 0, 0, 0], "16": [0, -1, 1, 0, 0, 0]}, "keys": [288, 289]}), flush=True)
+print(json.dumps({"axes": {"0": [0, -100, 100, 0, 0, 0], "16": [0, -1, 1, 0, 0, 0]}, "keys": [288, 289, 290], "down": [290]}), flush=True)
 for i in range(60):
     time.sleep(0.01)
     print(json.dumps([[i / 100, 3, 0, i], [i / 100, 1, 289, i % 2], [i / 100, 1, 30, 1]]), flush=True)
@@ -144,6 +149,7 @@ class Reading(unittest.TestCase):
         self.addCleanup(r.proc.stdout.close)
         self.addCleanup(r.close)
         self.until(lambda: r.ready)
+        self.assertIn(3, r.snapshot()[1])                       # a switch that was on already
         r.record()
         self.until(lambda: r.snapshot()[0][0] == 79.5)
         got = r.stop()
@@ -186,6 +192,9 @@ class AxisNames(unittest.TestCase):
         k.name_axis("Yoke", 2, "Right throttle")
         k.name_axis("Pedals", 4, "Left brake")
         self.assertEqual(k.axis_names("Yoke"), {2: "Right throttle", 4: "Mini-stick up/down"})
+        k.name_axis("Yoke", "b7", "Gear up")
+        self.assertEqual(k.axis_names("Yoke")["b7"], "Gear up")
+        k.name_axis("Yoke", "b7", "")
         k.name_axis("Yoke", 4, " ")                             # empty: the standard name again
         self.assertEqual(k.axis_names("Yoke"), {2: "Right throttle"})
         self.assertEqual(k.axis_names("Pedals"), {4: "Left brake"})
@@ -201,8 +210,8 @@ class AxisNames(unittest.TestCase):
         self.assertIn("Mini-stick (RY)", by_title(k.hands_off(r)))
 
     def test_damaged_file(self):
-        bad = {"names": {"A": {"x": "n", "99": "n", "1": 5, "2": "ok"}, "B": [], "": {"1": "n"}, "C": {"1": " "}}}
-        self.assertEqual(k.clean_axis_names(bad), {"A": {2: "ok"}})
+        bad = {"names": {"A": {"x": "n", "99": "n", "1": 5, "2": "ok", "b0": "n", "b1234": "n", "b12": "fine"}, "B": [], "": {"1": "n"}, "C": {"1": " "}}}
+        self.assertEqual(k.clean_axis_names(bad), {"A": {2: "ok", "b12": "fine"}})
         for junk in (None, [], {"names": 3}):
             self.assertEqual(k.clean_axis_names(junk), {})
 

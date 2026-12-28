@@ -5,7 +5,7 @@ The file is a zip (its own extension, so it is never taken for an add-on downloa
   settings.json           preferences, add-on profiles, Linux side programs
   sim/exe.xml, sim/maddogx.ini
   backups/…               the app's safety copies of those two
-  controls/*.json         notes about control layouts, saved controller check-ups, axis names
+  controls/*.json         notes about control layouts, saved controller check-ups, names for axes and buttons
   names/*.json            renames: the original and the new name
   pictures/…              kept original pictures and the user's own images
   applied/<key>/<path>    the pictures now in use, by their path in the add-on's package
@@ -513,7 +513,7 @@ class Backup:
     missing: list = field(default_factory=list)      # add-ons in it that aren't installed here
     notes: list = field(default_factory=list)        # about control layouts
     checkups: list = field(default_factory=list)     # saved controller check-ups, oldest first
-    axes: dict = field(default_factory=dict)         # {controller: {axis: name}}
+    axes: dict = field(default_factory=dict)         # {controller: {axis or button: name}}
 
     @property
     def parts(self):
@@ -1033,7 +1033,7 @@ def _restore_controls(b, j, out, community, stage):
         j.track(controllers._names_file())
         here = controllers.all_axis_names()
         controllers.write_axis_names({**here, **{c: {**here.get(c, {}), **got} for c, got in b.axes.items()}})
-        out.done.append(_count(sum(map(len, b.axes.values())), "axis name"))
+        out.done.append(_count(sum(map(len, b.axes.values())), "control name"))
 
 
 def _restore_exe(b, j, out, community, stage):

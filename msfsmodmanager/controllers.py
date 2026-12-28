@@ -56,8 +56,9 @@ except OSError: out({"error": "gone"}); sys.exit()
 info = {c: absinfo(fd, c) for c in bits(d, "abs")}
 keys = [k for k in bits(d, "key") if k >= 0x100]
 keys = [k for k in keys if k >= 0x120] + [k for k in keys if k < 0x120]    # as Linux numbers buttons
+held = bytearray(96); fcntl.ioctl(fd, 0x80604518, held)                  # switches that are already on
 t0 = time.time()
-out({"axes": info, "keys": keys})
+out({"axes": info, "keys": keys, "down": [k for k in keys if held[k // 8] >> k % 8 & 1]})
 ev = struct.Struct("llHHi")
 while True:
     ready = select.select([fd, 0], [], [], 5)[0]
@@ -112,10 +113,13 @@ class Recording:
     moves: dict = field(default_factory=dict)       # {axis: [(seconds, %)]}
     presses: list = field(default_factory=list)     # [(seconds, button number, down)]
     seconds: float = 0.0
-    names: dict = field(default_factory=dict)       # {axis: the person's own name for it}
+    names: dict = field(default_factory=dict)       # the person's own: {axis: name, "b7": name of button 7}
 
     def name(self, axis):
         return axis_name(axis, self.names)
+
+    def button(self, number):
+        return button_name(number, self.names)
 
     def curve(self, axis, rate=100):
         """The axis's value at even steps in time: an axis only reports when it changes."""
@@ -168,6 +172,7 @@ class Reader:
                 else:
                     self.axes = {int(c): v for c, v in got["axes"].items()}
                     self.keys = got["keys"]
+                    self.down = {self.keys.index(k) + 1 for k in got.get("down", [])}
                     self.values = {c: self.percent(c, v[0]) for c, v in self.axes.items()}
                     self.ready = True
         code = self.proc.wait()
@@ -238,6 +243,12 @@ def axis_name(code, names=None):
     """"Axis RY", or with a name of the person's own "Mini-stick up/down (RY)"."""
     short = AXIS_NAMES.get(code, str(code))
     return f"{names[code]} ({short})" if names and names.get(code) else f"Axis {short}"
+
+
+def button_name(number, names=None):
+    """"Button 7", or with a name of the person's own "Gear up (7)"."""
+    mine = (names or {}).get(f"b{number}")
+    return f"{mine} ({number})" if mine else f"Button {number}"
 
 
 def _pct(v):
@@ -408,7 +419,7 @@ def one_control(rec):
         out.append(Finding("ok", "The other axes stayed put", ", ".join(quiet)))
     pressed = sorted({n for _t, n, down in rec.presses if down})
     if pressed:
-        out.append(Finding("info", "Buttons went off as well", ", ".join(f"Button {n}" for n in pressed) +
+        out.append(Finding("info", "Buttons went off as well", ", ".join(map(rec.button, pressed)) +
                            ". Some levers press one at their ends; otherwise they shouldn't."))
     return out
 
@@ -429,13 +440,13 @@ def buttons(rec):
     if not seen:
         return [Finding("info", "No button was pressed", "Press each button once or twice after the countdown. "
                         "A hat switch isn't tested here: watch it in the live view.")]
-    out = [Finding("bad", f"Button {n}", f"Pressed itself again within {BOUNCE * 1000:.0f} thousandths of a second, "
+    out = [Finding("bad", rec.button(n), f"Pressed itself again within {BOUNCE * 1000:.0f} thousandths of a second, "
                    f"{k} {'time' if k == 1 else 'times'}. The sim may see one press as two: the switch is worn or dirty.")
            for n, k in sorted(bounced.items())]
     good = [n for n in sorted(seen) if n not in bounced]
     if good:
         out.append(Finding("ok", f"{len(good)} {'button works' if len(good) == 1 else 'buttons work'}",
-                           ", ".join(f"{n}" + (f" ({seen[n]}×)" if seen[n] > 1 else "") for n in good)))
+                           "; ".join(rec.button(n).removeprefix("Button ") + (f", {seen[n]}×" if seen[n] > 1 else "") for n in good)))
     return out
 
 
@@ -448,7 +459,7 @@ TESTS = (
 )
 
 
-# ---------------------------------------------------------------- the person's own axis names
+# ---------------------------------------------------------------- the person's own names for axes and buttons
 
 MAX_NAME = 40
 
@@ -462,13 +473,14 @@ def clean_axis_name(text):
 
 
 def clean_axis_names(got):
-    """{controller: {axis code: name}}, only what is well-formed."""
+    """{controller: {axis code, or "b7" for button 7: name}}, only what is well-formed."""
     out = {}
     got = got.get("names") if isinstance(got, dict) else None
     for controller, axes in list(got.items())[:200] if isinstance(got, dict) else []:
         if 0 < len(controller) <= 300 and isinstance(axes, dict):
-            good = {int(c): clean_axis_name(n) for c, n in axes.items()
-                    if re.fullmatch(r"[0-9]{1,2}", c) and int(c) < 64 and isinstance(n, str) and clean_axis_name(n)}
+            good = {c if c[0] == "b" else int(c): clean_axis_name(n) for c, n in axes.items()
+                    if re.fullmatch(r"[0-9]|[1-5][0-9]|6[0-3]|b[1-9][0-9]{0,2}", c)
+                    and isinstance(n, str) and clean_axis_name(n)}
             if good:
                 out[controller] = good
     return out
@@ -488,10 +500,10 @@ def write_axis_names(names):
 
 
 def name_axis(controller, code, name):
-    """Keep a name for one axis of a controller; an empty one goes back to the standard name."""
+    """Keep a name for one axis (or button, "b7") of a controller; empty goes back to the standard name."""
     names = all_axis_names()
     mine = {**names.get(controller, {}), code: clean_axis_name(name)}
-    names[controller] = {c: n for c, n in sorted(mine.items()) if n}
+    names[controller] = {c: n for c, n in sorted(mine.items(), key=lambda i: str(i[0])) if n}
     write_axis_names({k: v for k, v in names.items() if v})
 
 

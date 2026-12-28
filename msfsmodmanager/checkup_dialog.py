@@ -113,8 +113,8 @@ class CheckupDialog(Adw.Dialog):
         self.answers = Adw.PreferencesGroup(visible=False)
         self.answer_rows = []
         self.page.add(self.answers)
-        self.live = Adw.PreferencesGroup(title="Live", description="Move a control to see which axis it is, and name it with "
-                                         "the pencil. The line is the middle.")
+        self.live = Adw.PreferencesGroup(title="Live", description="Move a control or press a button to see which one it is. "
+                                         "Name an axis with its pencil, a button by clicking its number.")
         self.live_rows = []
         self.page.add(self.live)
         self.saved = Adw.PreferencesGroup(title="Saved Results", visible=False)
@@ -220,15 +220,30 @@ class CheckupDialog(Adw.Dialog):
             self.live.add(lb)
             self.live_rows.append(lb)
         hats = {c // 2 * 2 for c in self.reader.axes if controllers.is_hat(c)}
-        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=20, margin_top=12,
-                           column_spacing=4, row_spacing=4)
-        for key, text in [(n, str(n)) for n in range(1, len(self.reader.keys) + 1)] + \
-                [(f"hat{c}", "Hat") for c in sorted(hats)]:
-            self.lights[key] = Gtk.Label(label=text, css_classes=["tag", "builtin"], width_chars=3)
-            flow.append(self.lights[key])
+        if hasattr(Adw, "WrapBox"):     # libadwaita 1.7
+            flow = Adw.WrapBox(child_spacing=6, line_spacing=6, margin_top=12)
+        else:
+            flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=20, margin_top=12)
+        for key in [*range(1, len(self.reader.keys) + 1), *(f"hat{c}" for c in sorted(hats))]:
+            light = self.lights[key] = Gtk.Label(label="Hat", css_classes=["tag", "builtin", "light"], width_chars=3,
+                                                 max_width_chars=24, ellipsize=Pango.EllipsizeMode.END)
+            if isinstance(key, int):
+                b = Gtk.Button(child=light, css_classes=["flat", "conflict-tag"])
+                b.connect("clicked", lambda *_, n=key: self._rename(f"b{n}"))
+                flow.append(b)
+            else:
+                flow.append(light)
+        self._show_button_names()
         if self.lights:
             self.live.add(flow)
             self.live_rows.append(flow)
+
+    def _show_button_names(self):
+        for n, light in self.lights.items():
+            if isinstance(n, int):
+                mine = self.names.get(f"b{n}")
+                light.set_label(f"{n}  {mine}" if mine else str(n))
+                light.get_parent().set_tooltip_text(f"{controllers.button_name(n, self.names)}. Click to name it")
 
     def _tick(self, reader):
         if reader is not self.reader:
@@ -244,8 +259,11 @@ class CheckupDialog(Adw.Dialog):
             self.pick.set_subtitle("")
             self._build_live()
             self._ready(True)
-            if self.auto == "name":                 # screenshot testing
-                self._rename(min(self.axes))
+            if self.auto == "live":                 # screenshot testing: tall enough for the button numbers
+                self.set_content_height(1250)
+                self.auto = ""
+            elif self.auto in ("name", "button"):
+                self._rename(min(self.axes) if self.auto == "name" else "b1")
                 self.auto = ""
             elif self.auto:
                 self._start(next(t for t in controllers.TESTS if t[0] == self.auto))
@@ -269,9 +287,11 @@ class CheckupDialog(Adw.Dialog):
 
     def _rename(self, code):
         controller = self.reader.name
-        dlg = Adw.AlertDialog(heading=f"Name for {controllers.axis_name(code)}",
+        dlg = Adw.AlertDialog(heading="Name for " + (
+            f"Button {code[1:]}" if isinstance(code, str) else controllers.axis_name(code)),
                               body="Used here and in new results. Leave it empty for the standard name.")
-        entry = Gtk.Entry(text=self.names.get(code, ""), placeholder_text="e.g. Mini-stick up/down",
+        entry = Gtk.Entry(text=self.names.get(code, ""), placeholder_text="e.g. " + (
+            "Gear up" if isinstance(code, str) else "Mini-stick up/down"),
                           max_length=controllers.MAX_NAME, activates_default=True)
         dlg.set_extra_child(entry)
         dlg.add_response("cancel", "Cancel")
@@ -292,6 +312,7 @@ class CheckupDialog(Adw.Dialog):
                 self.names = controllers.axis_names(controller)
                 for view in self.axes.values():
                     view.show_name(self.names)
+                self._show_button_names()
         dlg.connect("response", answered)
         dlg.present(self)
 

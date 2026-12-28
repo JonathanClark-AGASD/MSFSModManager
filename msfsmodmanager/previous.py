@@ -23,6 +23,7 @@ class Copy:
     size: int
     kept: str          # the date it was kept
     only2024: bool = False
+    files: str = ""    # the date of its newest file
 
 
 def on_by_default():
@@ -64,7 +65,7 @@ def copies(community=None):
             # moving a folder updates its change time, not its file dates
             kept = time.strftime("%Y-%m-%d", time.localtime(os.stat(path).st_ctime))
             out[name] = Copy(name, path, str(m.get("title") or name).strip(), core.package_version(path),
-                             core._layout_size(path), kept, folder == core.COMMUNITY2024)
+                             core._layout_size(path), kept, folder == core.COMMUNITY2024, files_date(path))
     return out
 
 
@@ -78,8 +79,42 @@ def _files(pkg):
     return out
 
 
-def _alike(a, b):
-    return core.package_version(a) == core.package_version(b) and _files(a) == _files(b)
+def _sample(path, size, part=1 << 16):
+    """All of a small file, and pieces of a large one: enough to tell two builds apart quickly."""
+    with open(path, "rb") as fh:
+        if size <= 1 << 20:
+            return fh.read()
+        out = []
+        for at in (0, size // 3, 2 * size // 3, size - part):
+            fh.seek(at)
+            out.append(fh.read(part))
+        return b"".join(out)
+
+
+def alike(a, b):
+    """Whether two copies of an add-on are the same. Not every author raises the version number."""
+    if core.package_version(a) != core.package_version(b):
+        return False
+    files = _files(a)
+    if files != _files(b):
+        return False
+    try:
+        return all(_sample(os.path.join(a, f), n) == _sample(os.path.join(b, f), n) for f, n in files.items())
+    except OSError:
+        return False
+
+
+def files_date(pkg):
+    """The date of the newest file in an add-on, as its file list has it, or ""."""
+    lay = core.read_json(os.path.join(pkg, "layout.json"))
+    newest = 0
+    for e in lay["content"] if isinstance(lay, dict) and isinstance(lay.get("content"), list) else []:
+        when = e.get("date") if isinstance(e, dict) else 0
+        if isinstance(when, int) and not isinstance(when, bool):
+            newest = max(newest, when)
+    t = newest / 10_000_000 - 11644473600                    # counted from 1601
+    # some authors leave placeholders, far in the past or the future
+    return time.strftime("%Y-%m-%d", time.localtime(t)) if 1_500_000_000 < t < time.time() + 86400 else ""
 
 
 def keep(pkg, new, community, log=lambda m: None):
@@ -89,7 +124,7 @@ def keep(pkg, new, community, log=lambda m: None):
     if os.path.islink(pkg):
         log("  It's a link to a folder elsewhere, so there's no old version to keep")
         return ""
-    if _alike(pkg, new):         # reinstalling the same thing mustn't push out a real older version
+    if alike(pkg, new):         # reinstalling the same thing mustn't push out a real older version
         log("  It's the same as the new one, so it isn't kept")
         return ""
     slot = _slot(pkg, community)
@@ -124,6 +159,8 @@ def go_back(name, community=None):
         return now
     if os.path.islink(now):
         raise core.InstallError("the add-on is a link to a folder elsewhere")
+    if core.package_version(old) == core.package_version(now):
+        history.tell(name, "back")               # nothing else would show that it changed
     slot = _slot(now, community)
     staged = os.path.join(os.path.dirname(now), f".mlm-staging-{name}")
     os.makedirs(os.path.dirname(slot), exist_ok=True)
@@ -136,6 +173,7 @@ def go_back(name, community=None):
             os.rename(slot, now)
             raise
     except OSError:
+        history.tell(name, None)
         os.rename(staged, old)
         raise
     return now

@@ -11,7 +11,7 @@ from . import history  # noqa: E402
 esc = GLib.markup_escape_text
 PAGE = 100          # groups shown at first, and added by Show More
 ICONS = {"added": "list-add-symbolic", "removed": "user-trash-symbolic", "version": "mlm-package-x-generic-symbolic",
-         "again": "list-add-symbolic", "on": "mlm-system-run-symbolic", "folder": "mlm-go-jump-symbolic",
+         "again": "list-add-symbolic", "files": "mlm-package-x-generic-symbolic", "back": "mlm-edit-undo-symbolic", "on": "mlm-system-run-symbolic", "folder": "mlm-go-jump-symbolic",
          "liveries": "mlm-applications-graphics-symbolic", "sim": "mlm-airplane-symbolic"}
 
 

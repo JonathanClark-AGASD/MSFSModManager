@@ -14,14 +14,21 @@ import time
 
 from . import core
 
-KINDS = ("added", "removed", "version", "again", "on", "folder", "liveries", "sim")
+KINDS = ("added", "removed", "version", "again", "files", "back", "on", "folder", "liveries", "sim")
 OPPOSITE = {"added": "removed", "removed": "added"}
 MAX = 3000
 TAKEN_BACK = 120         # seconds: a change undone this soon was a slip (or Undo), and isn't history
 FRESH = 600              # seconds between writing down "nothing changed"
 
 _why = ("", ())
+_told = {}
 _looked = False
+
+
+def tell(name, what):
+    """For a change that comparing can't show, as the version number stayed the same: "files" (an
+    update) or "back". None takes it back."""
+    _told[name] = what
 
 
 def because(text, *kinds):
@@ -100,7 +107,7 @@ def _state(p, stamp):
             "folder": core.COMMUNITY2024 if p.only2024 else "Community", "liveries": str(p.liveries), "stamp": stamp}
 
 
-def _differences(name, old, new, last):
+def _differences(name, old, new, last, told=None):
     title = (new or old).get("title") or name
     if old is None or new is None:
         yield {"what": "added" if new else "removed", "name": name, "title": title,
@@ -109,12 +116,14 @@ def _differences(name, old, new, last):
     fresh = new["stamp"] != old.get("stamp") and new["stamp"] >= last     # not a date a restore brought
     if new["version"] != old.get("version"):
         yield {"what": "version", "name": name, "title": title, "old": old.get("version", ""), "new": new["version"]}
+    elif told:
+        yield {"what": told, "name": name, "title": title, "old": new["version"], "new": new["version"]}
     elif fresh:
         yield {"what": "again", "name": name, "title": title, "old": new["version"], "new": new["version"]}
     for what in ("on", "folder"):
         if new[what] != old.get(what):
             yield {"what": what, "name": name, "title": title, "old": old.get(what, ""), "new": new[what]}
-    if new["liveries"] != old.get("liveries") and new["version"] == old.get("version") and not fresh:
+    if new["liveries"] != old.get("liveries") and new["version"] == old.get("version") and not fresh and not told:
         yield {"what": "liveries", "name": name, "title": title, "old": old.get("liveries", ""), "new": new["liveries"]}
 
 
@@ -125,7 +134,7 @@ def _took_back(entries, e):
         if e["t"] - was["t"] > TAKEN_BACK:
             return False
         if was["name"] == e["name"] and was["what"] == OPPOSITE.get(e["what"], e["what"]):
-            if e["what"] != "again" and (was["old"], was["new"]) == (e["new"], e["old"]) and "since" not in was:
+            if e["what"] not in ("again", "files") and (was["old"], was["new"]) == (e["new"], e["old"]) and "since" not in was:
                 del entries[i]
                 return True
             return False
@@ -139,6 +148,8 @@ def look(packages, installed=None, community=None, now=None):
     global _why, _looked
     (why, kinds), _why = _why, ("", ())
     first, _looked = not _looked, True
+    told = {n: w for n, w in _told.items() if w}
+    _told.clear()
     now = int(time.time() if now is None else now)
     community = os.path.realpath(community or core.community_path() or "/")
     installed = installed or {}
@@ -152,12 +163,12 @@ def look(packages, installed=None, community=None, now=None):
         got.update(community=community, now=state, at=now)
         _save(got)
         return
-    if state == before:
+    if state == before and not told:
         if now - last > FRESH:
             _save({**got, "at": now})
         return
     for name in sorted({*state, *before}, key=str.lower):
-        for e in _differences(name, before.get(name), state.get(name), last):
+        for e in _differences(name, before.get(name), state.get(name), last, told.get(name)):
             e["t"] = now
             if why and e["what"] in kinds:
                 e["why"] = why
@@ -187,6 +198,10 @@ def describe(e):
         return f"{verb}: {_v(old) or 'no version'} → {_v(new) or 'no version'}"
     if what == "again":
         return f"Installed again {_v(new)}".strip()
+    if what == "files":
+        return "Updated, with the same version number" + (f" ({_v(new)})" if new else "")
+    if what == "back":
+        return "Went back to the other copy" + (f" (also {_v(new)})" if new else "")
     if what == "on":
         return f"Switched {new}"
     if what == "folder":
@@ -213,6 +228,7 @@ def heading(group):
     """A group of several, in one line."""
     n, e = len(group), group[0]
     did = {"added": "installed", "removed": "removed", "version": "changed version", "again": "installed again",
+           "files": "updated", "back": "went back to the other copy",
            "on": f"switched {e['new']}", "folder": f"moved to {e['new']}", "liveries": "changed liveries"}[e["what"]]
     return f"{n} add-ons {did}"
 

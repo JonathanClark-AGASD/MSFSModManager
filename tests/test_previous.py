@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from msfsmodmanager import core, previous  # noqa: E402
+from msfsmodmanager import core, history, previous  # noqa: E402
 
 
 def quiet(_m):
@@ -165,6 +165,41 @@ class Previous(unittest.TestCase):
         with self.assertRaises(core.AlreadyInstalled) as cm:
             self.install("2.0", replace=False)
         self.assertEqual(cm.exception.replaces, "mod")
+
+    def test_other_files_under_the_same_number(self):
+        self.install("1.0", "one")
+        with self.assertRaises(core.AlreadyInstalled) as cm:
+            self.install("1.0", "two", replace=False)          # as long as the first
+        self.assertEqual(cm.exception.change, "changed")
+        with self.assertRaises(core.AlreadyInstalled) as cm:
+            self.install("1.0", "one", replace=False)
+        self.assertEqual(cm.exception.change, "same")
+
+    def test_swaps_under_the_same_number_are_history(self):
+        clock = [1_700_000_000]
+
+        def look(later):
+            clock[0] += later
+            history.look(core.scan_packages(self.community), {}, self.community, clock[0])
+            return [e["what"] for e in history.entries()]
+        self.install("1.0", "one")
+        look(0)
+        self.install("1.0", "two")
+        self.assertEqual(look(999), ["files"])
+        previous.go_back("mod", self.community)
+        self.assertEqual(look(999), ["files", "back"])
+        previous.go_back("mod", self.community)
+        self.assertEqual(look(5), ["files"])                   # and straight back again
+        self.assertEqual(look(999), ["files"])
+
+    def test_the_date_of_the_files(self):
+        def date(*when):
+            with open(os.path.join(self.d, "layout.json"), "w") as fh:
+                json.dump({"content": [{"path": "a", "size": 1, "date": w} for w in when]}, fh)
+            return previous.files_date(self.d)
+        real = (1_700_000_000 + 11644473600) * 10_000_000
+        self.assertEqual(date(5, real), "2023-11-14")
+        self.assertEqual([date(), date(0), date("x", None, True), date(1 << 70)], [""] * 4)
 
     def test_off_unless_asked(self):
         self.assertFalse(previous.on_by_default())

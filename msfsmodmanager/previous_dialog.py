@@ -14,6 +14,10 @@ def _v(version):
     return f"v{version}" if version else "no version number"
 
 
+def _files(date):
+    return f", files from {date}" if date else ""
+
+
 class PreviousMixin:
     def go_back_button(self, p):
         """For an add-on's row; None when no previous version of it is kept."""
@@ -37,7 +41,8 @@ class PreviousMixin:
         if now:
             new = core.package_version(now.path)
             heading = f"Go back to the previous {now.title}?"
-            body = (f"Installed now: {_v(new)}\nPrevious: {_v(copy.version)}, kept since {copy.kept}\n\n"
+            body = (f"Installed now: {_v(new)}{_files(previous.files_date(now.path))}\n"
+                    f"Previous: {_v(copy.version)}{_files(copy.files)}\n\n"
                     "They swap places: the one installed now is kept, so you can return to it the same way. "
                     "Your settings for it in the sim aren't touched.")
         else:
@@ -84,10 +89,10 @@ class PreviousDialog(Adw.Dialog):
             description="Kept when an update replaced them. There's never more than one per add-on.")
         for c in items:
             now = installed.get(c.name)
-            state = f"{_v(core.package_version(now.path))} installed now" if now else "not installed any more"
+            state = f"Installed now: {_v(core.package_version(now.path))}{_files(previous.files_date(now.path))}" if now else "Not installed any more"
             row = Adw.ActionRow(title=GLib.markup_escape_text(now.title if now else c.title), title_lines=1,
                                 subtitle=GLib.markup_escape_text(
-                                    f"{_v(c.version)} · {core.human_size(c.size)} · kept {c.kept}\n{state}"))
+                                    f"{_v(c.version)}{_files(c.files)} · {core.human_size(c.size)} · kept {c.kept}\n{state}"))
             back = Gtk.Button(label="Go Back" if now else "Put Back", valign=Gtk.Align.CENTER)
             back.connect("clicked", lambda *_, c=c: (self.close(), win.confirm_go_back(c.name)))
             row.add_suffix(back)

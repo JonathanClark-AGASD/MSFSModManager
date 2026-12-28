@@ -949,10 +949,13 @@ def compare_versions(old, new):
 class AlreadyInstalled(InstallError):
     """Raised when a download is already installed; carries what an update would change."""
 
-    def __init__(self, names, old="", new="", replaces=""):
+    def __init__(self, names, old="", new="", replaces="", dates=None):
         self.names, self.old, self.new = names, old, new
         self.replaces = replaces      # the package that would make way (its old version can be kept)
         self.change = compare_versions(old, new)
+        self.dates = dates or ("", "")      # of the newest file, installed and new
+        if dates and self.change in ("same", ""):
+            self.change = "changed"         # other files under the same version number (or none)
         msg = "already installed as " + ", ".join(names)
         if self.change == "newer":
             msg += f" (update v{old} → v{new})"
@@ -960,6 +963,8 @@ class AlreadyInstalled(InstallError):
             msg += f" (installed v{old} is newer than this v{new})"
         elif self.change == "same":
             msg += f" (same version, v{new})"
+        elif self.change == "changed":
+            msg += " (same version number, but different files)"
         super().__init__(msg)
 
 
@@ -973,9 +978,14 @@ def _place(staged, community, name, replace, log, folder=None):
                      if os.path.exists(os.path.join(f, name))), "")
     if not replace and (dupes or existing):
         old = package_version(existing) if existing else ""
-        new = package_version(staged)
+        new, dates = package_version(staged), None
+        if existing and old == new:
+            from . import previous
+            if not previous.alike(existing, staged):
+                dates = previous.files_date(existing), previous.files_date(staged)
         shutil.rmtree(staged, ignore_errors=True)
-        raise AlreadyInstalled(sorted(set(list(dupes) + ([name] if existing else []))), old, new, name if existing else "")
+        raise AlreadyInstalled(sorted(set(list(dupes) + ([name] if existing else []))), old, new,
+                               name if existing else "", dates)
     for d, path in sorted(dupes.items()):
         log(f"Replacing existing {d}")
         trash(path)
@@ -985,8 +995,9 @@ def _place(staged, community, name, replace, log, folder=None):
             log(f"Updating {name}: v{old} → v{new}")
         else:
             log(f"Replacing existing {name}")
+        from . import history, previous
+        other = old == new and not previous.alike(existing, staged)
         if replace == "keep":
-            from . import previous
             kept = previous.keep(existing, staged, community, log)
         if not kept:
             trash(existing)
@@ -998,6 +1009,8 @@ def _place(staged, community, name, replace, log, folder=None):
         if kept:
             os.rename(kept, final)
         raise
+    if existing and other:
+        history.tell(name, "files")
     return final
 
 

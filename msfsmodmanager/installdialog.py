@@ -165,9 +165,12 @@ class InstallDialog(Adw.Dialog):
         for src, e in self.conflicts:
             what = {"newer": f"update v{e.old} → v{e.new}",
                     "older": f"⚠ older than the installed v{e.old}",
-                    "same": f"same version (v{e.new})"}.get(e.change, "already installed")
+                    "same": f"the same as the one installed (v{e.new})",
+                    "changed": ("same version number" + (f" (v{e.new})" if e.new else "") + ", but different files"
+                                + (f", from {e.dates[0]} → {e.dates[1]}" if all(e.dates) else ""))}.get(e.change, "already installed")
             lines.append(f"• {os.path.basename(src)}: {what}")
-        updates = all(e.change == "newer" for _, e in self.conflicts)
+        updates = all(e.change == "newer" or e.change == "changed" and "" < e.dates[0] < e.dates[1]
+                      for _, e in self.conflicts)
         heading = "Updates available" if updates else "Already installed"
         body = "\n".join(lines) + "\n\n" + ("Install the new versions?" if updates else "Replace the installed copies?")
         dlg = Adw.AlertDialog(heading=heading, body=body + " The old ones go to the trash.")

@@ -5,7 +5,7 @@ The file is a zip (its own extension, so it is never taken for an add-on downloa
   settings.json           preferences, add-on profiles, Linux side programs
   sim/exe.xml, sim/maddogx.ini
   backups/…               the app's safety copies of those two
-  controls/*.json         notes about control layouts, saved controller check-ups
+  controls/*.json         notes about control layouts, saved controller check-ups, axis names
   names/*.json            renames: the original and the new name
   pictures/…              kept original pictures and the user's own images
   applied/<key>/<path>    the pictures now in use, by their path in the add-on's package
@@ -84,7 +84,7 @@ _PATTERNS = [(re.compile(p + r"\Z", re.I if "png" in p else 0), part, limit) for
     (r"settings\.json", "settings", MAX_SMALL),
     (r"sim/exe\.xml", "exe", MAX_SMALL),
     (r"sim/maddogx\.ini", "maddog", MAX_SMALL),
-    (r"controls/(?:notes|checkups)\.json", "controls", MAX_SMALL),
+    (r"controls/(?:notes|checkups|axes)\.json", "controls", MAX_SMALL),
     (r"names/[a-z0-9-]+\.json", "names", MAX_SMALL),
     (rf"pictures/{_KEY}/original/\.(?:existed|targets)", "pictures", MAX_SMALL),
     (rf"pictures/{_KEY}/original/(?:.+/)?{_IMG}", "pictures", MAX_IMAGE),
@@ -386,6 +386,9 @@ def _collect(community, include_converted):
         data.append(("controls/notes.json", json.dumps({"notes": notes}, indent=2).encode()))
     if checks:
         data.append(("controls/checkups.json", json.dumps({"results": checks[::-1]}, indent=1).encode()))
+    axes = controllers.all_axis_names()
+    if axes:
+        data.append(("controls/axes.json", json.dumps({"names": axes}, indent=2).encode()))
     home = names._home()
     for f in sorted(os.listdir(home)) if os.path.isdir(home) else []:
         rec = _clean_name(core.read_json(os.path.join(home, f)))
@@ -510,6 +513,7 @@ class Backup:
     missing: list = field(default_factory=list)      # add-ons in it that aren't installed here
     notes: list = field(default_factory=list)        # about control layouts
     checkups: list = field(default_factory=list)     # saved controller check-ups, oldest first
+    axes: dict = field(default_factory=dict)         # {controller: {axis: name}}
 
     @property
     def parts(self):
@@ -600,6 +604,8 @@ def _check(path, z, community):
         b.notes = controls.clean_notes(_json(z, "controls/notes.json"))
     if "controls/checkups.json" in have:
         b.checkups = controllers.clean_results(_json(z, "controls/checkups.json"))
+    if "controls/axes.json" in have:
+        b.axes = controllers.clean_axis_names(_json(z, "controls/axes.json"))
     for n in sorted(have):
         if n.startswith("names/"):
             rec = _clean_name(_json(z, n))
@@ -617,7 +623,7 @@ def _check(path, z, community):
                                 if k != "linux_programs"),
                 "linux": len(b.settings.get("linux_programs", [])),
                 "exe": int(bool(b.exe)), "maddog": int("sim/maddogx.ini" in have), "names": len(b.names),
-                "controls": len(b.notes) + len(b.checkups),
+                "controls": len(b.notes) + len(b.checkups) + sum(map(len, b.axes.values())),
                 "pictures": len(m["pictures"]) or sum(n.startswith("pictures/") for n in have),
                 "converted": sum(n.startswith("converted/") and n.count("/") == 2 for n in have)}
     installed = _installed(community)
@@ -1023,6 +1029,11 @@ def _restore_controls(b, j, out, community, stage):
         both = here + [r for r in b.checkups if r not in here]
         controllers._write(sorted(both, key=lambda r: r["when"], reverse=True))
         out.done.append(_count(len(b.checkups), "controller check-up"))
+    if b.axes:
+        j.track(controllers._names_file())
+        here = controllers.all_axis_names()
+        controllers.write_axis_names({**here, **{c: {**here.get(c, {}), **got} for c, got in b.axes.items()}})
+        out.done.append(_count(sum(map(len, b.axes.values())), "axis name"))
 
 
 def _restore_exe(b, j, out, community, stage):

@@ -112,6 +112,10 @@ class Recording:
     moves: dict = field(default_factory=dict)       # {axis: [(seconds, %)]}
     presses: list = field(default_factory=list)     # [(seconds, button number, down)]
     seconds: float = 0.0
+    names: dict = field(default_factory=dict)       # {axis: the person's own name for it}
+
+    def name(self, axis):
+        return axis_name(axis, self.names)
 
     def curve(self, axis, rate=100):
         """The axis's value at even steps in time: an axis only reports when it changes."""
@@ -230,8 +234,10 @@ class Finding:
 LEVELS = ("bad", "warn", "info", "ok")
 
 
-def axis_name(code):
-    return f"Axis {AXIS_NAMES.get(code, code)}"
+def axis_name(code, names=None):
+    """"Axis RY", or with a name of the person's own "Mini-stick up/down (RY)"."""
+    short = AXIS_NAMES.get(code, str(code))
+    return f"{names[code]} ({short})" if names and names.get(code) else f"Axis {short}"
 
 
 def _pct(v):
@@ -291,7 +297,7 @@ def hands_off(rec):
             zone = dead_zone(lo, hi)
             says.append(f"A dead zone of about {zone}% in the sim would hide this." if zone else
                         "That is too much for a dead zone to hide.")
-        out.append(Finding(level, axis_name(c), " ".join(says)))
+        out.append(Finding(level, rec.name(c), " ".join(says)))
     return sorted(out, key=lambda f: LEVELS.index(f.level))
 
 
@@ -365,7 +371,7 @@ def one_control(rec):
         level = "bad"
     if not gaps and not spikes:
         says.append("No jumps or dropouts.")
-    out = [Finding(level, f"{axis_name(moved)}, the one you moved", " ".join(says))]
+    out = [Finding(level, f"{rec.name(moved)}, the one you moved", " ".join(says))]
 
     began = next((i for i, x in enumerate(v) if abs(x - v[0]) > 2), 0)
     quiet = []
@@ -378,25 +384,25 @@ def one_control(rec):
         change = max(hi - base, base - lo)
         if change <= max(2, 1.5 * noise + 1):
             if noise > 20:
-                out.append(Finding("info", f"{axis_name(c)} was moved first", "This test is for one control at a "
+                out.append(Finding("info", f"{rec.name(c)} was moved first", "This test is for one control at a "
                                    "time. Run it again for that one."))
             elif noise > 1.5:
-                out.append(Finding("warn", f"{axis_name(c)} was already unsteady", f"It flickered over "
+                out.append(Finding("warn", f"{rec.name(c)} was already unsteady", f"It flickered over "
                                    f"{_points(noise)} before you moved anything. Hands Off looks at that."))
             else:
-                quiet.append(AXIS_NAMES.get(c, str(c)))
+                quiet.append(rec.name(c).removeprefix("Axis "))
             continue
         share, (a, b) = _follows(v[began:], [base] + o[began + 1:])
         text = f"Went from {_pct(base)} at rest to between {_pct(lo)} and {_pct(hi)}, although you moved " \
-               f"{axis_name(moved)[5:]}. "
+               f"{rec.name(moved)}. "
         if PARTNER.get(moved) == c:
-            out.append(Finding("info", f"{axis_name(c)} moved too", text + "It is the other direction of the same "
+            out.append(Finding("info", f"{rec.name(c)} moved too", text + "It is the other direction of the same "
                                "stick, so your hand may have moved it."))
             continue
         text += (f"It follows the other control smoothly and is furthest off with that one at {a:.0f} to {b:.0f}%. "
                  "That points to wiring the two share, such as a weak ground or connector." if share > 0.7 else
                  "It jumped about without following the other control, which points to a loose contact.")
-        out.append(Finding("bad" if change > 5 else "warn", f"{axis_name(c)} moved too",
+        out.append(Finding("bad" if change > 5 else "warn", f"{rec.name(c)} moved too",
                            text + " If you touched it by accident, run this again."))
     if quiet:
         out.append(Finding("ok", "The other axes stayed put", ", ".join(quiet)))
@@ -440,6 +446,53 @@ TESTS = (
      "slowly from end to end, twice. Leave everything else alone.", one_control),
     ("buttons", "Buttons", 20, "Press each button once or twice, at a normal speed.", buttons),
 )
+
+
+# ---------------------------------------------------------------- the person's own axis names
+
+MAX_NAME = 40
+
+
+def _names_file():
+    return os.path.join(core.DATA_HOME, "axis-names.json")
+
+
+def clean_axis_name(text):
+    return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())[:MAX_NAME].strip()
+
+
+def clean_axis_names(got):
+    """{controller: {axis code: name}}, only what is well-formed."""
+    out = {}
+    got = got.get("names") if isinstance(got, dict) else None
+    for controller, axes in list(got.items())[:200] if isinstance(got, dict) else []:
+        if 0 < len(controller) <= 300 and isinstance(axes, dict):
+            good = {int(c): clean_axis_name(n) for c, n in axes.items()
+                    if re.fullmatch(r"[0-9]{1,2}", c) and int(c) < 64 and isinstance(n, str) and clean_axis_name(n)}
+            if good:
+                out[controller] = good
+    return out
+
+
+def all_axis_names():
+    return clean_axis_names(core.read_json(_names_file()))
+
+
+def axis_names(controller):
+    return all_axis_names().get(controller, {})
+
+
+def write_axis_names(names):
+    os.makedirs(core.DATA_HOME, exist_ok=True)
+    core.write_atomic(_names_file(), json.dumps({"names": names}, indent=2, ensure_ascii=False))
+
+
+def name_axis(controller, code, name):
+    """Keep a name for one axis of a controller; an empty one goes back to the standard name."""
+    names = all_axis_names()
+    mine = {**names.get(controller, {}), code: clean_axis_name(name)}
+    names[controller] = {c: n for c, n in sorted(mine.items()) if n}
+    write_axis_names({k: v for k, v in names.items() if v})
 
 
 # ---------------------------------------------------------------- saved results

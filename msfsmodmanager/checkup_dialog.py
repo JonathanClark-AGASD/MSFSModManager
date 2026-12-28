@@ -6,7 +6,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 
 from . import controllers, core  # noqa: E402
 from .widgets import _rounded  # noqa: E402
@@ -26,17 +26,28 @@ def finding_row(level, title, text):
 
 
 class AxisView(Gtk.Box):
-    """One axis: its name, a short trace of the last seconds, and the reading."""
+    """One axis: its name, a short trace of the last seconds, the reading and a rename button."""
 
-    def __init__(self, code):
+    def __init__(self, code, on_rename):
         super().__init__(spacing=12, margin_top=6, margin_bottom=6, margin_start=12, margin_end=12)
         self.points, self.value = deque(), 0
-        self.append(Gtk.Label(label=controllers.axis_name(code), xalign=0, width_chars=11))
+        self.code = code
+        self.label = Gtk.Label(xalign=0, width_chars=22, max_width_chars=22, ellipsize=Pango.EllipsizeMode.END)
+        self.append(self.label)
         self.area = Gtk.DrawingArea(hexpand=True, content_height=34)
         self.area.set_draw_func(self._draw)
         self.append(self.area)
         self.number = Gtk.Label(xalign=1, width_chars=6, css_classes=["numeric"])
         self.append(self.number)
+        edit = Gtk.Button(icon_name="mlm-document-edit-symbolic", tooltip_text="Name this axis",
+                          valign=Gtk.Align.CENTER, css_classes=["flat"])
+        edit.connect("clicked", lambda *_: on_rename(code))
+        self.append(edit)
+
+    def show_name(self, names):
+        text = controllers.axis_name(self.code, names)
+        self.label.set_label(text)
+        self.label.set_tooltip_text(text)
 
     def push(self, now, value):
         self.points.append((now, value))
@@ -102,8 +113,8 @@ class CheckupDialog(Adw.Dialog):
         self.answers = Adw.PreferencesGroup(visible=False)
         self.answer_rows = []
         self.page.add(self.answers)
-        self.live = Adw.PreferencesGroup(title="Live", description="Move a control to see which axis it is. The line "
-                                         "is the middle.")
+        self.live = Adw.PreferencesGroup(title="Live", description="Move a control to see which axis it is, and name it with "
+                                         "the pencil. The line is the middle.")
         self.live_rows = []
         self.page.add(self.live)
         self.saved = Adw.PreferencesGroup(title="Saved Results", visible=False)
@@ -173,6 +184,7 @@ class CheckupDialog(Adw.Dialog):
             self.pick.set_subtitle(str(e))
             return
         self.reader.controller = c
+        self.names = controllers.axis_names(c["name"])
         self._show_answers(None)
         self._show_saved()
         GLib.timeout_add(33, self._tick, self.reader)
@@ -201,7 +213,8 @@ class CheckupDialog(Adw.Dialog):
     def _build_live(self):
         lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
         for c in sorted(c for c in self.reader.axes if not controllers.is_hat(c)):
-            self.axes[c] = AxisView(c)
+            self.axes[c] = AxisView(c, self._rename)
+            self.axes[c].show_name(self.names)
             lb.append(Gtk.ListBoxRow(child=self.axes[c], activatable=False))
         if self.axes:
             self.live.add(lb)
@@ -231,7 +244,10 @@ class CheckupDialog(Adw.Dialog):
             self.pick.set_subtitle("")
             self._build_live()
             self._ready(True)
-            if self.auto:                           # screenshot testing
+            if self.auto == "name":                 # screenshot testing
+                self._rename(min(self.axes))
+                self.auto = ""
+            elif self.auto:
                 self._start(next(t for t in controllers.TESTS if t[0] == self.auto))
                 self.auto = ""
         now = time.monotonic()
@@ -250,6 +266,34 @@ class CheckupDialog(Adw.Dialog):
         if self.test:
             self._advance(now)
         return True
+
+    def _rename(self, code):
+        controller = self.reader.name
+        dlg = Adw.AlertDialog(heading=f"Name for {controllers.axis_name(code)}",
+                              body="Used here and in new results. Leave it empty for the standard name.")
+        entry = Gtk.Entry(text=self.names.get(code, ""), placeholder_text="e.g. Mini-stick up/down",
+                          max_length=controllers.MAX_NAME, activates_default=True)
+        dlg.set_extra_child(entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("save", "Save")
+        dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("save")
+        dlg.set_close_response("cancel")
+
+        def answered(_d, response):
+            if response != "save":
+                return
+            try:
+                controllers.name_axis(controller, code, entry.get_text())
+            except OSError as e:
+                self.win.toast(f"Couldn't save the name: {e}")
+                return
+            if self.reader and self.reader.name == controller:
+                self.names = controllers.axis_names(controller)
+                for view in self.axes.values():
+                    view.show_name(self.names)
+        dlg.connect("response", answered)
+        dlg.present(self)
 
     # ---------------- tests
 
@@ -276,6 +320,7 @@ class CheckupDialog(Adw.Dialog):
         if gone >= seconds:
             test, name = self.test, self.reader.name
             rec = self.reader.stop()
+            rec.names = dict(self.names)
             self._end()
 
             def work():

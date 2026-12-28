@@ -109,7 +109,7 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   Storage), `MLM_HELP=<page index>`, `MLM_AIRCRAFT=<folder>` (Liveries menu entry),
   `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
-  `MLM_CONTROLS=show|note|compare:<layout file>` or a copy's path, `MLM_CHECKUP=<name part>[=rest|move|buttons]`
+  `MLM_CONTROLS=show|note|compare:<layout file>` or a copy's path, `MLM_CHECKUP=<name part>[=rest|move|buttons|name]`
   (a real controller, only read; allow 21 s or more for a test),
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
   `MLM_PREFS=1`, `MLM_VR=<state from vr.STATES>|missing` (the Launch in VR dialog, starts nothing;

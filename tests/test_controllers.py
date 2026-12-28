@@ -176,6 +176,37 @@ class Reading(unittest.TestCase):
         r.proc.stdout.close()
 
 
+class AxisNames(unittest.TestCase):
+    def tearDown(self):
+        if os.path.exists(k._names_file()):
+            os.remove(k._names_file())
+
+    def test_kept_per_controller(self):
+        k.name_axis("Yoke", 4, "  Mini-stick\n up/down ")
+        k.name_axis("Yoke", 2, "Right throttle")
+        k.name_axis("Pedals", 4, "Left brake")
+        self.assertEqual(k.axis_names("Yoke"), {2: "Right throttle", 4: "Mini-stick up/down"})
+        k.name_axis("Yoke", 4, " ")                             # empty: the standard name again
+        self.assertEqual(k.axis_names("Yoke"), {2: "Right throttle"})
+        self.assertEqual(k.axis_names("Pedals"), {4: "Left brake"})
+        k.name_axis("Pedals", 4, "")
+        self.assertEqual(k.axis_names("Pedals"), {})
+
+    def test_used_in_results(self):
+        r = rec({2: sweep, 4: lambda t: 72 - 0.42 * sweep(t), 0: lambda t: 50})
+        r.names = {4: "Mini-stick", 0: "Roll"}
+        got = by_title(k.one_control(r))
+        self.assertIn("although you moved Axis Z.", got["Mini-stick (RY) moved too"].text)
+        self.assertEqual(got["The other axes stayed put"].text, "Roll (X)")
+        self.assertIn("Mini-stick (RY)", by_title(k.hands_off(r)))
+
+    def test_damaged_file(self):
+        bad = {"names": {"A": {"x": "n", "99": "n", "1": 5, "2": "ok"}, "B": [], "": {"1": "n"}, "C": {"1": " "}}}
+        self.assertEqual(k.clean_axis_names(bad), {"A": {2: "ok"}})
+        for junk in (None, [], {"names": 3}):
+            self.assertEqual(k.clean_axis_names(junk), {})
+
+
 class Results(unittest.TestCase):
     def tearDown(self):
         if os.path.exists(k._results_file()):

@@ -287,6 +287,7 @@ MSFS saves a change when you leave its settings or close it. Press Refresh to se
 Each result says what was measured and what that may point to. It can't see inside the controller, so
 treat the cause as a hint. **Save Result** keeps it, to compare before and after a repair.
 
+- The pencil next to an axis gives it your own name, such as "Mini-stick up/down". New results use it.
 - A stick should rest at about 50%. A lever or pedal can rest anywhere.
 - A small fault can be hidden with a **dead zone** in the sim's settings for that axis. The size the app
   suggests is a starting point.

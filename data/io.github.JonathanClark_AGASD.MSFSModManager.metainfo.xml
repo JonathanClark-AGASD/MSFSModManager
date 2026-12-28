@@ -69,6 +69,21 @@
     <category>Simulation</category>
   </categories>
   <releases>
+    <release version="0.7.0" date="2026-12-27" type="stable">
+      <description>
+        <p>Early build. New in this version:</p>
+        <ul>
+          <li>Find the add-on that breaks the sim: the app switches add-ons off in rounds and narrows it down, then puts everything back</li>
+          <li>After a sim update: the app notices it and offers a test flight without and with your add-ons</li>
+          <li>Keep the old version when an install replaces an add-on, and go back to it (optional, off by default)</li>
+          <li>What Changed: a history of installs, updates, removals and switches, and of the sim's updates</li>
+          <li>Controls: see the control layouts MSFS has saved in plain words, add notes, compare and save copies</li>
+          <li>Check a Controller: look for drift, flickering, interference and worn buttons</li>
+          <li>Throttle Stops: set the A32NX's throttle calibration from the real levers</li>
+          <li>Launch in VR: waits for a WiVRn headset before starting the sim</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-22" type="stable">
       <description>
         <p>Early build. Fixes for side programs:</p>

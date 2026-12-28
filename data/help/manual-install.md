@@ -237,7 +237,7 @@ installed is tagged **New** for 7 days. For anything you copied in yourself, "da
 folder's date when the app first saw it.
 
 **Keyboard:** **Ctrl+F** searches the tab you're on, **Ctrl+O** opens Install and **Ctrl+1** to
-**Ctrl+4** switch tabs. **Ctrl+?** (or Menu → Keyboard Shortcuts) lists them all.
+**Ctrl+6** switch tabs. **Ctrl+?** (or Menu → Keyboard Shortcuts) lists them all.
 
 **Going back to the previous version:** when an install would replace an add-on, tick **Keep the old
 version** and the app sets it aside instead of trashing it. The add-on then gets a **Go Back** arrow.

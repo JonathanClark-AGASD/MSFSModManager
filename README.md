@@ -1,6 +1,6 @@
 # MSFS 24 Mod Manager
 
-> **Early build (v0.3, before 1.0).** It works on the developer's own setup, but it hasn't
+> **Early build (v0.7, before 1.0).** It works on the developer's own setup, but it hasn't
 > been tested widely yet. Expect rough edges, keep copies of downloads you care about, and
 > please [report problems](../../issues). Things may change before 1.0.
 
@@ -34,7 +34,7 @@ Every tab has a side menu on the left for what it lists.
   the menu.
 - **Search** on every tab: by livery name, registration, airline, package, aircraft or maker.
 - Each livery shows how much space it takes, with a total per aircraft.
-- **Keyboard shortcuts:** Ctrl+F search, Ctrl+O Install, Ctrl+1 to 5 tabs; Ctrl+? lists them.
+- **Keyboard shortcuts:** Ctrl+F search, Ctrl+O Install, Ctrl+1 to 6 tabs; Ctrl+? lists them.
 - **Sort** (same three tabs): by name, size or date added, remembered per tab. What the app installed
   is tagged **New** for a week.
 - **Select** (Aircraft, Liveries and Add-ons tabs): tick several, then switch them on, switch them
@@ -235,7 +235,7 @@ msfs-mod-manager FILE...                        # open the app and install these
 
 Run the tests with `python3 -m unittest discover -s tests`. They need no sim install.
 
-Releases are automatic: pushing a tag such as `v0.6.1` runs the tests, builds and signs the
+Releases are automatic: pushing a tag such as `v0.7.0` runs the tests, builds and signs the
 Flatpak, publishes the update channel on GitHub Pages and attaches the `.flatpak` file to that
 tag's release (`.github/workflows/release.yml`).
 

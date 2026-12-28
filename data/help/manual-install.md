@@ -258,6 +258,42 @@ putting things back fails, free some space and use **Undo**.
 
 **After an update:** if the app was open while its Flatpak was updated, a bar offers **Restart**.
 
+## Controls and controllers
+
+The **Controls** tab shows your control layouts and can check a controller for faults.
+
+### Control layouts
+
+The **Controls** tab lists the control layouts MSFS has saved, by controller. The app only reads them:
+choosing and editing a layout is still done in the sim, under Settings → Controls.
+
+- Click a layout to see what each lever, button or key does.
+- The pencil adds a **note**, such as "PMDG 737, brakes on 1 and 12", and marks the aircraft you use the
+  layout for. That aircraft then shows it on the **Aircraft** tab. It's a reminder only.
+- The list button compares it with another layout.
+- **Copies → Save a Copy of All Layouts…** keeps them all in one file, with your notes.
+  **Compare with a Copy…** shows what changed since. The app can't put a layout back into the sim yet.
+
+MSFS saves a change when you leave its settings or close it. Press Refresh to see it here.
+
+### Checking a controller
+
+**Controls → Check a Controller…** shows every axis and button live, and has three tests:
+
+- **Hands Off:** does a stick rest in the middle, and does the reading keep still?
+- **Move One Control:** does it reach both ends without jumps, and does another control move along with it?
+- **Buttons:** does one press ever count as two?
+
+Each result says what was measured and what that may point to. It can't see inside the controller, so
+treat the cause as a hint. **Save Result** keeps it, to compare before and after a repair.
+
+- A stick should rest at about 50%. A lever or pedal can rest anywhere.
+- A small fault can be hidden with a **dead zone** in the sim's settings for that axis. The size the app
+  suggests is a starting point.
+- If one lever drags another control along, try leaving that lever where the other one rests at 50%, and
+  clear the lever's own bindings in the sim.
+- MSFS may count buttons and axes in another order than Linux does.
+
 ## 5. If it doesn't show up
 
 MSFS 24 Mod Manager can look for the common causes for you: **Add-ons → Health Check** lists

@@ -35,15 +35,16 @@ from .aircraft_tab import AircraftTabMixin  # noqa: E402
 from .storage_tab import StorageTabMixin  # noqa: E402
 from .addons_tab import AddonsTabMixin  # noqa: E402
 from .liveries_tab import LiveriesTabMixin  # noqa: E402
+from .controls_tab import ControlsTabMixin  # noqa: E402
 
 
 # ------------------------------------------------------------------ main window
 
-TABS = ("aircraft", "all", "addons", "storage")   # in the header's order: Ctrl+1 to 4
+TABS = ("aircraft", "all", "addons", "storage", "controls")   # in the header's order: Ctrl+1 to 5
 
 
 class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, LiveriesTabMixin,
-             SelectMixin, Adw.ApplicationWindow):
+             ControlsTabMixin, SelectMixin, Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="MSFS 24 Mod Manager", default_width=1180, default_height=780)
         self.liveries = []
@@ -117,6 +118,9 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
         hb.set_title_widget(switcher)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1120px"))
+        narrow.add_setter(switcher, "policy", Adw.ViewSwitcherPolicy.NARROW)    # the names under the icons
+        self.add_breakpoint(narrow)
         view.add_top_bar(hb)
 
         self.banner = Adw.Banner()
@@ -133,6 +137,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.stack.add_titled_with_icon(self._build_addons_page(), "addons", "Add-ons", "mlm-addon-symbolic")
         self.stack.add_titled_with_icon(self._build_storage_page(), "storage", "Storage",
                                         "mlm-drive-harddisk-symbolic")
+        self.stack.add_titled_with_icon(self._build_controls_page(), "controls", "Controls", "mlm-gaming-symbolic")
         # first-run screen when the Community folder can't be found
         self.outer = Gtk.Stack()
         self.outer.add_named(self.stack, "app")
@@ -190,7 +195,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
 
     def focus_search(self):
         {"aircraft": self.aircraft_search, "all": self.all_search, "addons": self.addon_search,
-         "storage": self.storage_search}[self.stack.get_visible_child_name()].grab_focus()
+         "storage": self.storage_search, "controls": self.control_search}[self.stack.get_visible_child_name()].grab_focus()
 
     # ---------------- data
 
@@ -203,8 +208,10 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.dates, self.new_names = sorting.dates(), sorting.new_names()
         self._livery_sizes = {}
         self._study_conversions()
+        self._read_controls()       # the aircraft rows mention them
         self._fill_all()
         self._fill_aircraft()
+        self._fill_controls()
         self._fill_addons()
         self._update_banner()
         self._scan_storage()
@@ -886,12 +893,16 @@ class App(Adw.Application):
             if os.environ.get("MLM_RESTORE_NOW"):  # "ask" (confirmation) or, on a scratch sim, "go"
                 go = os.environ["MLM_RESTORE_NOW"] == "go"
                 GLib.timeout_add(1500, lambda: (dlg.restore(dlg.chosen()) if go else dlg.confirm(), False)[1])
+        if os.environ.get("MLM_CONTROLS"):  # screenshot testing: show|note|compare:<layout file>, or a copy's path
+            win.controls_for_screenshot(os.environ["MLM_CONTROLS"])
+        if os.environ.get("MLM_CHECKUP"):  # screenshot testing: a controller's name part, then maybe =<test key>
+            win.checkup_for_screenshot(os.environ["MLM_CHECKUP"])
         if os.environ.get("MLM_RENAME"):  # screenshot testing: rename dialog for a package
             win.rename(names.for_package(next(p for p in win.packages if p.name == os.environ["MLM_RENAME"])))
         if os.environ.get("MLM_JUMP"):  # screenshot testing: jump from Storage to a package
             GLib.timeout_add(1500, lambda: (win.jump_to_package(os.environ["MLM_JUMP"]), False)[1])
         if os.environ.get("MLM_SEARCH"):  # screenshot testing: type into every tab's search
-            for e in (win.all_search, win.aircraft_search, win.addon_search, win.storage_search):
+            for e in (win.all_search, win.aircraft_search, win.addon_search, win.storage_search, win.control_search):
                 e.set_text(os.environ["MLM_SEARCH"])
         if os.environ.get("MLM_AIRCRAFT_PICTURE"):  # screenshot testing
             win.change_aircraft_picture(next(p for p in win.packages if p.name == os.environ["MLM_AIRCRAFT_PICTURE"]))

@@ -82,6 +82,10 @@ class AircraftTabMixin:
                 extra.append(gear)
             row = self._addon_row(a.package, extra=extra, show_liveries=False)
             row.kind = "addon"
+            used = self.controls_text(a.package.name)
+            if used:
+                row.set_subtitle_lines(2)
+                row.set_subtitle(row.get_subtitle() + "\n" + GLib.markup_escape_text(used))
             row.search_text = " ".join((a.package.title, a.package.creator, a.package.name)).lower()
             grp.add(row)
             self._aircraft_rows.append((grp, row))

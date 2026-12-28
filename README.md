@@ -34,7 +34,7 @@ Every tab has a side menu on the left for what it lists.
   the menu.
 - **Search** on every tab: by livery name, registration, airline, package, aircraft or maker.
 - Each livery shows how much space it takes, with a total per aircraft.
-- **Keyboard shortcuts:** Ctrl+F search, Ctrl+O Install, Ctrl+1 to 4 tabs; Ctrl+? lists them.
+- **Keyboard shortcuts:** Ctrl+F search, Ctrl+O Install, Ctrl+1 to 5 tabs; Ctrl+? lists them.
 - **Sort** (same three tabs): by name, size or date added, remembered per tab. What the app installed
   is tagged **New** for a week.
 - **Select** (Aircraft, Liveries and Add-ons tabs): tick several, then switch them on, switch them
@@ -52,6 +52,13 @@ Every tab has a side menu on the left for what it lists.
   aircraft isn't installed or is switched off, empty or stray folders, and the app's own leftover
   work files. **Move Up**, **Rebuild**, **Switch On**, **Remove** or **Clean Up** fixes each one
   while the sim is closed, with **Undo** for most.
+- **Controls** tab: the control layouts MSFS has saved, by controller, and what each lever, button and key
+  does in plain words. Add a note to a layout, mark the aircraft you use it for (shown on the Aircraft
+  tab), search by action, compare two layouts, or save a copy of them all and see what changed since.
+  The sim's own files are only read, never changed.
+- **Check a Controller…** (Controls tab): a live view of every axis and button, and three short tests that
+  look for drift, flickering, short travel, dropouts, one control disturbing another, and buttons that
+  count twice. Results can be saved to compare before and after a repair.
 - **Launch MSFS** (top bar): starts the sim through Steam, optionally after switching to a profile
   from its menu, then starts the Linux side programs switched to start with it.
 - **Launch in VR…** (in the Launch MSFS menu): for a headset used with
@@ -67,7 +74,7 @@ Every tab has a side menu on the left for what it lists.
   sim's original `exe.xml` in its data folder.
 - **When something fails:** a failed launch, side program or installer shows the program's own
   error output under **Details**, with **Copy**. Install errors link to the matching Help page.
-- **Back Up… / Restore…** (menu): saves your settings, profiles, side programs, renames, pictures,
+- **Back Up… / Restore…** (menu): saves your settings, profiles, side programs, control notes, renames, pictures,
   `exe.xml`, Maddog X settings and the originals of converted liveries in one file, and puts back the
   parts you choose, for example after a reinstall. The add-ons themselves aren't in it, only a list of
   them. The programs it would put on your lists are shown before you confirm, and a restore can be undone.

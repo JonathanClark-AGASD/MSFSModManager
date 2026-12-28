@@ -63,6 +63,11 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
 - `vr.py` (Launch in VR: WiVRn's state over D-Bus, `Preflight`, the launch option check; no GTK) and
   `vr_dialog.py`. WiVRn's OpenXR runtime file only exists while a headset is connected, and Steam passes
   it on only while the sim starts, so the sim must never be started first.
+- `controls.py` (the sim's control layouts: parse, compare, notes, copies; only reads Steam's cloud folder,
+  whose `<id>` is the user's account number: never show it), `controls_tab.py`, `controls_dialogs.py`.
+- `controllers.py` (live values and tests; `HELPER` is a read-only script run by the host's Python, because
+  the sandbox can't open controllers and needs no new permission this way) and `checkup_dialog.py`. Test
+  new analysis on made-up curves (`tests/test_controllers.py`).
 - `backup.py` (Back Up / Restore: the file format, checks, the undo journal; no GTK) and
   `backup_dialogs.py` (its two dialogs). Anything new the app stores belongs in a backup too:
   add it to `_collect`, `_PATTERNS` and a `_restore_…` step.
@@ -98,12 +103,14 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
 ```
 
 - `--page`: `aircraft`, `all` (Liveries tab), `addons`, `storage`, `maddog` (Liveries filtered
-  to the Maddog X).
+  to the Maddog X), `controls`.
 - Hooks (env vars, add before `timeout`): `MLM_THEME=light|dark` (this app only; the desktop's
   theme stays), `MLM_SEARCH=<text>`, `MLM_JUMP=<package>` (jump from
   Storage), `MLM_HELP=<page index>`, `MLM_AIRCRAFT=<folder>` (Liveries menu entry),
   `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
+  `MLM_CONTROLS=show|note|compare:<layout file>` or a copy's path, `MLM_CHECKUP=<name part>[=rest|move|buttons]`
+  (a real controller, only read; allow 21 s or more for a test),
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
   `MLM_PREFS=1`, `MLM_VR=<state from vr.STATES>|missing` (the Launch in VR dialog, starts nothing;
   `MLM_VR_OPTION=1` adds the launch option warning), `MLM_VR_ASK=1` (Headset not connected; don't answer it), `MLM_FAILURE=1|open` (a really failing host program: the Details dialog),
@@ -112,7 +119,7 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   sims only; `MLM_INSTALL_HELP=1` then presses its Help button), `MLM_CLEAR_CACHE=1` (the rolling cache confirmation; point `HOME` at a fake Steam
   library whose prefix is a scratch sim to try it there), `MLM_SELECT=<n>|all` (select mode on the shown tab; `MLM_SELECT_ASK=1` also opens the
   removal dialog), `MLM_SIZE=<w>x<h>` (window size), `MLM_SORT=name|size|date` (every tab's sort order, not saved), `MLM_ACTION=<name,…>` (run window
-  actions as their shortcuts would: `shortcuts`, `search`, `tab-1`…`tab-4`), `MLM_BACK_UP=1|<file to save>`, `MLM_RESTORE=1|<backup>`
+  actions as their shortcuts would: `shortcuts`, `search`, `tab-1`…`tab-5`), `MLM_BACK_UP=1|<file to save>`, `MLM_RESTORE=1|<backup>`
   (with `MLM_RESTORE_NOW=ask|go`; `go` restores, so scratch sims only), `MLM_ADD_PROGRAM=1`, `MLM_PROGRAM_OPTIONS=<exe path>`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,
   `MLM_KEEP_PROGRAM=<exe name>` (the Keep this program? question; don't answer it),
   `MLM_ADDON_FILTER=Conflicts` (duplicate airports), `MLM_KEEP=<package or Store id>` (Keep This

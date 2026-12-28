@@ -12,7 +12,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _sandbox  # noqa: E402,F401
-from msfsmodmanager import backup, companions, core, names  # noqa: E402
+from msfsmodmanager import backup, companions, controllers, controls, core, names  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n"
 LIV = "SimObjects/Airplanes/Jet/liveries/me/red"
@@ -153,6 +153,42 @@ class Base(unittest.TestCase):
 
     def layout_ok(self, root):
         self.assertEqual(core.layout_problems(root), type(core.layout_problems(root))())
+
+
+class ControlsTest(Base):
+    NOTE = {"file": "f1", "name": "Mine", "device": "Yoke", "kind": "Airplanes", "note": "brakes", "aircraft": []}
+
+    def check(self, when):
+        return {"controller": "Yoke", "test": "Hands Off", "when": when,
+                "findings": [{"level": "ok", "title": "Axis X", "text": "Steady."}]}
+
+    def test_added_to_what_is_here_and_undone(self):
+        core.save_settings(picture_size="large")
+        controls.save_notes([self.NOTE])
+        controllers.save_result(self.check("2026-01-01 10:00"))
+        self.save()
+        self.machine("two")
+        other = dict(self.NOTE, file="f2", note="mine")
+        controls.save_notes([dict(self.NOTE, note="older"), other])
+        controllers.save_result(self.check("2026-02-02 10:00"))
+        before = tree(self.data)
+        with backup.open_backup(self.file, self.c) as b:
+            self.assertEqual((b.manifest["format"], b.counts["controls"]), (2, 2))
+        out = self.restore(("controls",))
+        self.assertEqual(out.done, ["1 control layout note", "1 controller check-up"])
+        self.assertEqual(controls.load_notes(), [other, self.NOTE])
+        self.assertEqual([r["when"] for r in controllers.results()], ["2026-02-02 10:00", "2026-01-01 10:00"])
+        self.restore(("controls",))                                     # twice adds nothing
+        self.assertEqual(len(controllers.results()), 2)
+        backup.undo_last(self.c)
+        backup_free = {k: v for k, v in tree(self.data).items() if k in before}
+        self.assertEqual(set(backup_free), set(before))
+
+    def test_older_versions_can_still_read_one_without_notes(self):
+        core.save_settings(picture_size="large")
+        self.save()
+        with backup.open_backup(self.file, self.c) as b:
+            self.assertEqual(b.manifest["format"], 1)
 
 
 class RoundTripTest(Base):
@@ -626,7 +662,7 @@ class UntrustedTest(Base):
             self.refused([("settings.json", "{}")], text="too many")
 
     def test_formats(self):
-        self.refused([], {"format": 2}, "newer version")
+        self.refused([], {"format": backup.FORMAT + 1}, "newer version")
         for bad in (0, "1", None, True):
             self.refused([], {"format": bad}, "isn't a backup")
         write(self.file, "not a zip")

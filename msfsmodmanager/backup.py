@@ -5,6 +5,7 @@ The file is a zip (its own extension, so it is never taken for an add-on downloa
   settings.json           preferences, add-on profiles, Linux side programs
   sim/exe.xml, sim/maddogx.ini
   backups/…               the app's safety copies of those two
+  controls/*.json         notes about control layouts, saved controller check-ups
   names/*.json            renames: the original and the new name
   pictures/…              kept original pictures and the user's own images
   applied/<key>/<path>    the pictures now in use, by their path in the add-on's package
@@ -28,15 +29,16 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 
-from . import __version__, companions, convert, core, names
+from . import __version__, companions, controllers, controls, convert, core, names
 
-FORMAT = 1
+FORMAT = 2                 # 2 adds controls/; a backup without it is still written as 1
 EXT = ".msfsbackup"
 PARTS = {
     "settings": "Settings and add-on profiles",
     "linux": "Linux side programs",
     "exe": "Programs MSFS starts (exe.xml)",
     "maddog": "Maddog X settings",
+    "controls": "Control notes and controller check-ups",
     "names": "Renamed add-ons and liveries",
     "pictures": "Chosen pictures",
     "converted": "Originals of converted liveries",
@@ -82,6 +84,7 @@ _PATTERNS = [(re.compile(p + r"\Z", re.I if "png" in p else 0), part, limit) for
     (r"settings\.json", "settings", MAX_SMALL),
     (r"sim/exe\.xml", "exe", MAX_SMALL),
     (r"sim/maddogx\.ini", "maddog", MAX_SMALL),
+    (r"controls/(?:notes|checkups)\.json", "controls", MAX_SMALL),
     (r"names/[a-z0-9-]+\.json", "names", MAX_SMALL),
     (rf"pictures/{_KEY}/original/\.(?:existed|targets)", "pictures", MAX_SMALL),
     (rf"pictures/{_KEY}/original/(?:.+/)?{_IMG}", "pictures", MAX_IMAGE),
@@ -378,6 +381,11 @@ def _collect(community, include_converted):
         raw = _small(os.path.join(core.DATA_HOME, "backups", name))
         if raw is not None:
             data.append((f"backups/{name}", raw))
+    notes, checks = controls.load_notes(), controllers.results()
+    if notes:
+        data.append(("controls/notes.json", json.dumps({"notes": notes}, indent=2).encode()))
+    if checks:
+        data.append(("controls/checkups.json", json.dumps({"results": checks[::-1]}, indent=1).encode()))
     home = names._home()
     for f in sorted(os.listdir(home)) if os.path.isdir(home) else []:
         rec = _clean_name(core.read_json(os.path.join(home, f)))
@@ -438,7 +446,7 @@ def create(dest, include_converted=True, community=None, progress=None, cancelle
     addons = [{"name": p.name, "title": p.title, "version": p.version, "enabled": p.enabled,
                "folder": core.COMMUNITY2024 if p.only2024 else "Community"}
               for p in core.scan_packages(community)] if community else []
-    manifest = {"format": FORMAT, "app": "MSFS 24 Mod Manager", "app_version": __version__,
+    manifest = {"format": FORMAT if any(e[0].startswith("controls/") for e in entries) else 1, "app": "MSFS 24 Mod Manager", "app_version": __version__,
                 "created": time.strftime("%Y-%m-%d %H:%M"), "converted_included": bool(include_converted),
                 "addons": addons,
                 "pictures": {k: {"package": name, "targets": rels} for k, (name, _, rels) in used.items()}}
@@ -500,6 +508,8 @@ class Backup:
     counts: dict = field(default_factory=dict)       # {part: number of things}
     bytes: dict = field(default_factory=dict)        # {part: unpacked size}
     missing: list = field(default_factory=list)      # add-ons in it that aren't installed here
+    notes: list = field(default_factory=list)        # about control layouts
+    checkups: list = field(default_factory=list)     # saved controller check-ups, oldest first
 
     @property
     def parts(self):
@@ -586,6 +596,10 @@ def _check(path, z, community):
     b.programs += [Program(e["name"], e["path"], "", e.get("with_msfs", False),
                            companions._host_test("-f", e["path"]), True)
                    for e in b.settings.get("linux_programs", [])]
+    if "controls/notes.json" in have:
+        b.notes = controls.clean_notes(_json(z, "controls/notes.json"))
+    if "controls/checkups.json" in have:
+        b.checkups = controllers.clean_results(_json(z, "controls/checkups.json"))
     for n in sorted(have):
         if n.startswith("names/"):
             rec = _clean_name(_json(z, n))
@@ -603,6 +617,7 @@ def _check(path, z, community):
                                 if k != "linux_programs"),
                 "linux": len(b.settings.get("linux_programs", [])),
                 "exe": int(bool(b.exe)), "maddog": int("sim/maddogx.ini" in have), "names": len(b.names),
+                "controls": len(b.notes) + len(b.checkups),
                 "pictures": len(m["pictures"]) or sum(n.startswith("pictures/") for n in have),
                 "converted": sum(n.startswith("converted/") and n.count("/") == 2 for n in have)}
     installed = _installed(community)
@@ -890,7 +905,7 @@ def restore(b, parts, community=None, progress=None, cancelled=None):
         if "settings" in parts:
             community = _restore_settings(b, j, out, community)
         for part, fn in (("linux", _restore_linux), ("exe", _restore_exe), ("maddog", _restore_maddog),
-                         ("names", _restore_names), ("pictures", _restore_pictures),
+                         ("controls", _restore_controls), ("names", _restore_names), ("pictures", _restore_pictures),
                          ("converted", _restore_converted)):
             if part in parts:
                 _stop(cancelled)
@@ -993,6 +1008,21 @@ def _restore_linux(b, j, out, community, stage):
     core.save_settings(linux_programs=b.settings["linux_programs"])
     out.done.append(_count(b.counts["linux"], "Linux side program"))
     _note_missing(out, [p for p in b.programs if p.linux])
+
+
+def _restore_controls(b, j, out, community, stage):
+    """Added to what is here: a note in the backup wins over one for the same layout, no check-up is lost."""
+    if b.notes:
+        j.track(controls._notes_file())
+        files = {n["file"] for n in b.notes}
+        controls.save_notes([n for n in controls.load_notes() if n["file"] not in files] + b.notes)
+        out.done.append(_count(len(b.notes), "control layout note"))
+    if b.checkups:
+        j.track(controllers._results_file())
+        here = controllers.results()
+        both = here + [r for r in b.checkups if r not in here]
+        controllers._write(sorted(both, key=lambda r: r["when"], reverse=True))
+        out.done.append(_count(len(b.checkups), "controller check-up"))
 
 
 def _restore_exe(b, j, out, community, stage):

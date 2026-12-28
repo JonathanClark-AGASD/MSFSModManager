@@ -283,6 +283,9 @@ class RestoreDialog(_Dialog):
                 text += f". Community folder: {path}" if backup.usable_community(path) else \
                     ". Its Community folder isn't on this computer, so yours is kept"
             return text
+        if part == "controls":
+            return f"{len(b.notes)} {'note' if len(b.notes) == 1 else 'notes'}, {len(b.checkups)} saved " \
+                   f"{'check-up' if len(b.checkups) == 1 else 'check-ups'}. Added to the ones here now"
         if part == "linux":
             return f"{n} {'program' if n == 1 else 'programs'}. Replaces the list here now"
         if part == "exe":

@@ -1,0 +1,255 @@
+"""Troubleshooting tab (mixin for Window): the search for the add-on that breaks the sim, and quick checks."""
+import threading
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+from . import core  # noqa: E402
+from . import culprit  # noqa: E402
+from .checkup_dialog import CheckupDialog  # noqa: E402
+from .widgets import plural  # noqa: E402
+
+esc = GLib.markup_escape_text
+
+
+def _row(title, subtitle="", icon=None, css=()):
+    row = Adw.ActionRow(title=esc(title), subtitle=esc(subtitle))
+    if icon:
+        row.add_prefix(Gtk.Image(icon_name=icon, css_classes=list(css)))
+    return row
+
+
+def _times(left):
+    few, most = left
+    return str(most) if few == most else f"{few} to {most}"
+
+
+class TroubleTabMixin:
+    def _build_trouble_page(self):
+        self.search_busy = False
+        self.keep_on = set()            # keys to leave on in the next search
+        self.trouble_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
+                                   margin_top=18, margin_bottom=24, margin_start=12, margin_end=12)
+        return Gtk.ScrolledWindow(child=Adw.Clamp(child=self.trouble_box, maximum_size=760), vexpand=True)
+
+    def searching(self):
+        """The search under way, or None."""
+        return getattr(self, "addon_search_state", None)
+
+    def search_blocks(self, what):
+        """While a search runs, says so and returns True: on and off aren't the person's own setup then."""
+        if self.searching():
+            self.toast(f"Finish or stop the add-on search under Troubleshooting first, then {what}")
+            return True
+        return False
+
+    def _fill_trouble(self):
+        while (child := self.trouble_box.get_first_child()) is not None:
+            self.trouble_box.remove(child)
+        self.addon_search_state = state = culprit.load()
+        if not state:
+            self._fill_search_start()
+        elif not culprit.ours(state):
+            grp = Adw.PreferencesGroup(title="Find the Add-on That Breaks the Sim")
+            grp.add(_row("A search is under way for another Community folder",
+                         f"Choose it again under Preferences to go on: {state['community']}",
+                         "mlm-dialog-warning-symbolic", ["warning"]))
+            self.trouble_box.append(grp)
+        else:
+            self._fill_search(state, culprit.where(state))
+        self._fill_quick_checks()
+
+    def _fill_quick_checks(self):
+        grp = Adw.PreferencesGroup(title="Quick Checks", description=None if self.searching() else
+                                   "Worth a look first: these need no sim start.")
+        n = len(getattr(self, "conflicts", ()))
+        for title, text, icon, go in (
+                ("Health Check", "Add-ons that are in the wrong place, incomplete or missing their aircraft",
+                 "mlm-health-symbolic", lambda: self._show_addon_part("Health")),
+                ("Duplicate Airports", f"{plural(n, 'airport is', 'airports are')} in more than one add-on" if n else
+                 "No airport is in more than one add-on", "mlm-mark-location-symbolic",
+                 (lambda: self._show_addon_part("Conflicts")) if n else None),
+                ("Check a Controller", "Drift, flickering, interference and worn buttons", "mlm-gaming-symbolic",
+                 lambda: CheckupDialog(self).present(self))):
+            row = _row(title, text, icon)
+            if go:
+                row.set_activatable(True)
+                row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+                row.connect("activated", lambda *_, go=go: go())
+            grp.add(row)
+        self.trouble_box.append(grp)
+
+    def _show_addon_part(self, name):
+        self.stack.set_visible_child_name("addons")
+        self._select_addon_cat(name)
+
+    # ---------------- before a search
+
+    def _fill_search_start(self):
+        on = [p for p in self.packages if p.enabled]
+        grp = Adw.PreferencesGroup(
+            title="Find the Add-on That Breaks the Sim",
+            description="For crashes, freezes or endless loading. The app switches some add-ons off, you start MSFS "
+                        "and say whether it works, and it narrows it down. Everything is put back at the end.")
+        keep = Adw.ExpanderRow(title="Keep on during the search", subtitle=self._keep_text())
+        keep.set_tooltip_text("Only for add-ons you need to see the problem, such as the aircraft it happens in")
+        for p in sorted(on, key=lambda p: p.title.lower()):
+            if p.category == "Liveries":
+                continue
+            k = culprit.key(p)
+            tick = Gtk.CheckButton(active=k in self.keep_on, valign=Gtk.Align.CENTER)
+            tick.connect("toggled", self._on_keep, k, keep)
+            row = _row(p.title, p.category)
+            row.add_prefix(tick)
+            row.set_activatable_widget(tick)
+            keep.add_row(row)
+        grp.add(keep)
+        self.trouble_box.append(grp)
+        go = Gtk.Button(label="Start the Search…", halign=Gtk.Align.CENTER, css_classes=["pill", "suggested-action"],
+                        sensitive=bool(on) and not self.search_busy)
+        go.connect("clicked", lambda *_: self.ask_search())
+        self.trouble_box.append(go)
+
+    def _keep_text(self):
+        names = [p.title for p in self.packages if culprit.key(p) in self.keep_on]
+        return esc(", ".join(names) if names else "Nothing. Choose the aircraft or airport the problem happens in, "
+                                                  "if it only happens there")
+
+    def _on_keep(self, tick, key, row):
+        (self.keep_on.add if tick.get_active() else self.keep_on.discard)(key)
+        row.set_subtitle(self._keep_text())
+
+    def ask_search(self):
+        try:
+            state = culprit.plan(self.packages, self.liveries, self.keep_on)
+        except core.InstallError as e:
+            self.toast(str(e))
+            return
+        dlg = Adw.AlertDialog(
+            heading="Start the search?",
+            body=f"{plural(len(state['order']), 'add-on', 'add-ons')} will be switched off for the first check. It takes "
+                 f"about {_times(culprit.where(state).left)} starts of MSFS, and you can close this app in between. "
+                 "\n\nNothing is deleted. You can stop at any time, and everything goes back to how it is now.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("go", "Start")
+        dlg.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_close_response("cancel")
+        dlg.connect("response", lambda _d, r: r == "go" and self._search_do(lambda: culprit.start(state)))
+        dlg.present(self)
+
+    # ---------------- during a search
+
+    def _fill_search(self, state, step):
+        names = lambda keys: sorted((state["titles"].get(k, k) for k in keys), key=str.lower)
+        wrong = culprit.out_of_place(state, self.packages, step.on)
+        n = len(state["answers"]) + 1
+        grp = Adw.PreferencesGroup()
+        buttons = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        if step.kind == "found":
+            grp.set_title("Found It" if len(step.culprits) == 1 else "Found Them")
+            grp.set_description("MSFS works without " + ("it" if len(step.culprits) == 1 else "these") +
+                                ". Look for an update, or ask its maker. If it only breaks the sim together with "
+                                "another add-on, leaving this one off helps too.")
+            for t in names(step.culprits):
+                grp.add(_row(t, "Breaks the sim", "mlm-dialog-warning-symbolic", ["error"]))
+            self._search_button(buttons, "Finish and Leave It Off" if len(step.culprits) == 1 else
+                                "Finish and Leave Them Off", lambda: culprit.finish(state, step.culprits),
+                                "suggested-action", "Everything else is back on")
+            self._search_button(buttons, "Put Everything Back", lambda: culprit.finish(state), None, "Everything is back on")
+        elif step.kind == "other":
+            kept = names(state["always"])
+            grp.set_title("It's Not One of These Add-ons")
+            grp.set_description("MSFS breaks even with " + ("only the ones you kept on: " + esc(", ".join(kept)) if kept else
+                                                            "all of them switched off") + ".")
+            if kept:
+                grp.add(_row("One of the add-ons kept on", "Put everything back, then search again without keeping them on"))
+            grp.add(_row("Marketplace add-ons", "The app can't switch these. Use My Library in the sim"))
+            grp.add(_row("Programs that start with MSFS", "Add-ons → Programs shows them, with a switch for each"))
+            grp.add(_row("The sim itself", "Graphics settings, the rolling cache (see Storage) or a damaged install: "
+                                           "Steam can verify its files"))
+            self._search_button(buttons, "Put Everything Back", lambda: culprit.finish(state), "suggested-action",
+                                "Everything is back on")
+        else:
+            grp.set_title(f"Check {n}")
+            total = len(state["order"]) + len(state["always"])
+            grp.set_description(
+                ("All add-ons are off, to see if the sim works without them." if not step.on else
+                 "Only the add-ons you kept on are on." if step.kind == "none" else
+                 "Everything is on except what was found and what needs it. This makes sure it was the only one."
+                 if step.kind == "confirm" else f"{len(step.on)} of {total} add-ons are on.") +
+                f" About {_times(step.left)} more {'start' if step.left[1] == 1 else 'starts'} of MSFS, this one included.")
+            if wrong:
+                row = _row(f"{plural(len(wrong), 'add-on was', 'add-ons were')} switched since", "Put them the way this "
+                           "check needs them", "mlm-dialog-warning-symbolic", ["warning"])
+                b = Gtk.Button(label="Set Up Again", valign=Gtk.Align.CENTER, sensitive=not self.search_busy)
+                b.connect("clicked", lambda *_: self._search_do(lambda: culprit.set_up(state)))
+                row.add_suffix(b)
+                grp.add(row)
+            row = _row("1. Start MSFS", "If it offers Safe Mode, choose Normal Mode: Safe Mode leaves all add-ons out")
+            b = Gtk.Button(label="Launch MSFS", valign=Gtk.Align.CENTER)
+            b.connect("clicked", lambda *_: self.launch_sim())
+            row.add_suffix(b)
+            grp.add(row)
+            grp.add(_row("2. Do what usually breaks it", "For something that only happens sometimes, try for longer: "
+                                                         "one wrong answer leads to the wrong add-on"))
+            grp.add(_row("3. Close MSFS and answer here"))
+            for label, works, css in (("It Works", True, None), ("Still Broken", False, None)):
+                self._search_button(buttons, label, lambda works=works: culprit.answer(state, works), css,
+                                    blocked=bool(wrong))
+        self.trouble_box.append(grp)
+        self.trouble_box.append(buttons)
+
+        more, lists = Adw.PreferencesGroup(), 0
+        for title, keys in (("Found so far", step.culprits if step.kind in ("some", "confirm") else ()),
+                            ("Still suspect", step.suspects), ("On for this check", step.on if step.kind != "found" else ())):
+            if keys:
+                exp = Adw.ExpanderRow(title=title, subtitle=str(len(keys)))
+                for t in names(keys):
+                    exp.add_row(_row(t))
+                more.add(exp)
+                lists += 1
+        if lists:
+            self.trouble_box.append(more)
+        rest = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        if state["answers"]:
+            last = "it works" if state["answers"][-1] else "still broken"
+            self._search_button(rest, f"Take Back “{last.capitalize()}”", lambda: culprit.take_back(state), "flat",
+                                tip="Go back to the check before")
+        if step.kind not in ("found", "other"):
+            self._search_button(rest, "Stop and Put Everything Back", lambda: culprit.finish(state), "flat",
+                                "Everything is back on")
+        self.trouble_box.append(rest)
+
+    def _search_button(self, box, label, do, css, done="", tip=None, blocked=False):
+        b = Gtk.Button(label=label, sensitive=not self.search_busy and not blocked, tooltip_text=tip)
+        if css != "flat":
+            b.add_css_class("pill")
+        if css:
+            b.add_css_class(css)
+        b.connect("clicked", lambda *_: self._search_do(do, done))
+        box.append(b)
+
+    def _search_do(self, do, done=""):
+        """Run a step of the search in the background, then read everything again."""
+        if self.search_busy:
+            return
+        self.search_busy = True
+        self._fill_trouble()
+
+        def work():
+            try:
+                do()
+                error = ""
+            except (core.InstallError, OSError) as e:
+                error = str(e)
+            GLib.idle_add(finished, error)
+
+        def finished(error):
+            self.search_busy = False
+            self.refresh()
+            if error or done:
+                self.toast(error or done)
+            return False
+        threading.Thread(target=work, daemon=True).start()

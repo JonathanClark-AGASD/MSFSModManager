@@ -272,7 +272,8 @@ SHORTCUTS = (
                  ("Refresh", "F5 <Control>r"), ("Preferences", "<Control>comma"), ("Help", "F1"),
                  ("Keyboard shortcuts", "<Control>question"))),
     ("Tabs", (("Aircraft", "<Control>1"), ("Liveries", "<Control>2"), ("Add-ons", "<Control>3"),
-              ("Storage", "<Control>4"), ("Controls", "<Control>5"))),
+              ("Storage", "<Control>4"), ("Controls", "<Control>5"),
+              ("Troubleshooting", "<Control>6"))),
     ("Selecting", (("Stop selecting", "Escape"),)),
 )
 

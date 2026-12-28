@@ -258,6 +258,27 @@ putting things back fails, free some space and use **Undo**.
 
 **After an update:** if the app was open while its Flatpak was updated, a bar offers **Restart**.
 
+## Troubleshooting
+
+When MSFS crashes, freezes or loads forever, the **Troubleshooting** tab helps to find out why.
+
+### Find the add-on that breaks the sim
+
+The app switches your add-ons off and brings them back in parts, while you say whether the sim works. With
+30 add-ons that takes about 5 to 9 starts of MSFS, with 130 about 6 to 10. Nothing is deleted.
+
+1. Does the problem only happen in one aircraft or at one airport? Tick it under **Keep on during the search**.
+2. Close MSFS and press **Start the Search…**. For the first check everything is off.
+3. Start MSFS, do what usually breaks it, close MSFS, and press **It Works** or **Still Broken**.
+4. Repeat until the app names the add-on. Then leave it off, or put everything back.
+
+- If MSFS offers **Safe Mode**, choose Normal Mode. Safe Mode leaves all add-ons out, so the check says nothing.
+- You can close the app, or the computer, in between. The search goes on where it was.
+- **Take Back** undoes a wrong answer. **Stop and Put Everything Back** ends the search at any time.
+- An aircraft always comes on before its liveries and mods, so nothing is tested without what it needs.
+- Backups and profiles wait until the search is over, because the add-ons aren't in their usual state.
+- Add-ons from the Marketplace aren't part of it. Switch those in the sim, under My Library.
+
 ## Controls and controllers
 
 The **Controls** tab shows your control layouts and can check a controller for faults.

@@ -17,6 +17,7 @@ from . import backup  # noqa: E402
 from . import batch  # noqa: E402
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
+from . import culprit  # noqa: E402
 from . import sorting  # noqa: E402
 from . import installers  # noqa: E402
 from . import launcher  # noqa: E402
@@ -36,15 +37,16 @@ from .storage_tab import StorageTabMixin  # noqa: E402
 from .addons_tab import AddonsTabMixin  # noqa: E402
 from .liveries_tab import LiveriesTabMixin  # noqa: E402
 from .controls_tab import ControlsTabMixin  # noqa: E402
+from .trouble_tab import TroubleTabMixin  # noqa: E402
 
 
 # ------------------------------------------------------------------ main window
 
-TABS = ("aircraft", "all", "addons", "storage", "controls")   # in the header's order: Ctrl+1 to 5
+TABS = ("aircraft", "all", "addons", "storage", "controls", "trouble")   # in the header's order: Ctrl+1 to 6
 
 
 class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, LiveriesTabMixin,
-             ControlsTabMixin, SelectMixin, Adw.ApplicationWindow):
+             ControlsTabMixin, TroubleTabMixin, SelectMixin, Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="MSFS 24 Mod Manager", default_width=1180, default_height=780)
         self.liveries = []
@@ -118,7 +120,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
         hb.set_title_widget(switcher)
-        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1120px"))
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1340px"))
         narrow.add_setter(switcher, "policy", Adw.ViewSwitcherPolicy.NARROW)    # the names under the icons
         self.add_breakpoint(narrow)
         view.add_top_bar(hb)
@@ -138,6 +140,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.stack.add_titled_with_icon(self._build_storage_page(), "storage", "Storage",
                                         "mlm-drive-harddisk-symbolic")
         self.stack.add_titled_with_icon(self._build_controls_page(), "controls", "Controls", "mlm-gaming-symbolic")
+        self.stack.add_titled_with_icon(self._build_trouble_page(), "trouble", "Troubleshooting",
+                                        "mlm-troubleshoot-symbolic")
         # first-run screen when the Community folder can't be found
         self.outer = Gtk.Stack()
         self.outer.add_named(self.stack, "app")
@@ -161,8 +165,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
                          ("about", self.on_about),
                          ("help", lambda *_: self.show_help()),
                          ("preferences", lambda *_: self.show_preferences()),
-                         ("back-up", lambda *_: BackupDialog(self).present(self)),
-                         ("restore", lambda *_: RestoreDialog(self).present(self)),
+                         ("back-up", lambda *_: self.search_blocks("back up") or BackupDialog(self).present(self)),
+                         ("restore", lambda *_: self.search_blocks("restore") or RestoreDialog(self).present(self)),
                          ("run-installer", lambda *_: self.run_installer()),
                          ("shortcuts", lambda *_: self._shortcut(lambda: shortcuts_dialog().present(self))),
                          ("install", lambda *_: self._shortcut(lambda: self.on_add())),
@@ -194,8 +198,10 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
             fn()
 
     def focus_search(self):
-        {"aircraft": self.aircraft_search, "all": self.all_search, "addons": self.addon_search,
-         "storage": self.storage_search, "controls": self.control_search}[self.stack.get_visible_child_name()].grab_focus()
+        entry = {"aircraft": self.aircraft_search, "all": self.all_search, "addons": self.addon_search,
+                 "storage": self.storage_search, "controls": self.control_search}.get(self.stack.get_visible_child_name())
+        if entry:                   # Troubleshooting has nothing to search
+            entry.grab_focus()
 
     # ---------------- data
 
@@ -213,6 +219,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self._fill_aircraft()
         self._fill_controls()
         self._fill_addons()
+        self._fill_trouble()
         self._update_banner()
         self._scan_storage()
 
@@ -263,7 +270,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         threading.Thread(target=lambda: GLib.idle_add(done, vr.status()), daemon=True).start()
 
     def launch_sim(self, profile=None, vr_start=False, checked=False):
-        if self.launching or self.checking_vr:
+        if self.launching or self.checking_vr or profile and self.search_blocks("switch profiles"):
             return
         if not vr_start and not checked:
             self._check_vr(profile)
@@ -343,7 +350,14 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self._update_play()
         legacy = [lv for lv in self.liveries if lv.path in getattr(self, "convertible", {})]
         self._legacy = legacy
-        if legacy:
+        search = self.searching()
+        if search:
+            off = sum(not p.enabled and culprit.key(p) in search["titles"] for p in self.packages)
+            self.banner.set_title("Looking for the add-on that breaks the sim: " +
+                                  (f"{plural(off, 'add-on is', 'add-ons are')} switched off for now" if off else "all are on"))
+            self.banner.set_button_label("Show")
+            self.banner.set_revealed(True)
+        elif legacy:
             planes = {self.convertible[lv.path].target.title for lv in legacy}
             where = planes.pop() if len(planes) == 1 else "their 2024 aircraft"
             self.banner.set_title(f"{plural(len(legacy), 'livery', 'liveries')} in the old 2020 format "
@@ -512,6 +526,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.play_menu.append_section("Start with profile", sec)
 
     def save_profile(self):
+        if self.search_blocks("save a profile"):
+            return
         dlg = Adw.AlertDialog(heading="Save profile",
                               body="Saves which add-ons are on and off right now. "
                                    "Add-ons installed later are left alone when you switch to it.")
@@ -534,6 +550,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         dlg.present(self)
 
     def apply_profile(self, name):
+        if self.search_blocks("switch profiles"):
+            return
         try:
             changed, missing = core.apply_profile(name)
         except (core.InstallError, OSError) as e:
@@ -610,7 +628,9 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
 
     def on_banner(self, *_):
         legacy = getattr(self, "_legacy", [])
-        if legacy:
+        if self.searching():
+            self.stack.set_visible_child_name("trouble")
+        elif legacy:
             self.confirm_convert(legacy)
 
     def choose_community(self, then=None):
@@ -899,6 +919,19 @@ class App(Adw.Application):
             win.throttle_for_screenshot(os.environ["MLM_THROTTLE"])
         if os.environ.get("MLM_CHECKUP"):  # screenshot testing: a controller's name part, then maybe =<test key> or =name or =button
             win.checkup_for_screenshot(os.environ["MLM_CHECKUP"])
+        if os.environ.get("MLM_FIND"):  # screenshot testing: "ask", or on a scratch sim answers such as "ynn" ("-": none yet)
+            # with MLM_SCRATCH=<its Community folder>, so it can never move real add-ons
+            if os.environ["MLM_FIND"] == "ask":
+                win.ask_search()
+            elif os.environ.get("MLM_SCRATCH") == core.community_path():
+                culprit.start(culprit.plan(win.packages, win.liveries))
+                *first, last = os.environ["MLM_FIND"]
+                for a in first:
+                    culprit.answer(culprit.load(), a == "y")
+                if last == "-":
+                    win.refresh()
+                else:                               # the last one the way a click does it
+                    win._search_do(lambda: culprit.answer(culprit.load(), last == "y"), "Answered")
         if os.environ.get("MLM_RENAME"):  # screenshot testing: rename dialog for a package
             win.rename(names.for_package(next(p for p in win.packages if p.name == os.environ["MLM_RENAME"])))
         if os.environ.get("MLM_JUMP"):  # screenshot testing: jump from Storage to a package

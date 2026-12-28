@@ -10,8 +10,10 @@ from gi.repository import Adw, GLib, Gio, Gtk  # noqa: E402
 from . import aircraft  # noqa: E402
 from . import controls  # noqa: E402
 from . import core  # noqa: E402
+from . import throttles  # noqa: E402
 from .checkup_dialog import CheckupDialog  # noqa: E402
 from .controls_dialogs import CompareDialog, CopyDialog, LayoutDialog, NoteDialog  # noqa: E402
+from .throttle_dialog import ThrottleDialog  # noqa: E402
 from .widgets import plural  # noqa: E402
 
 esc = GLib.markup_escape_text
@@ -56,6 +58,7 @@ class ControlsTabMixin:
         return outer
 
     def _read_controls(self):
+        self.throttle_setups = throttles.setups()
         self.layouts = controls.layouts()
         self.control_notes, self.lost_notes = controls.match_notes(self.layouts, controls.load_notes())
 
@@ -98,6 +101,8 @@ class ControlsTabMixin:
             grp.add(Adw.ActionRow(title="No control layouts found",
                                   subtitle="MSFS saves one here once you change a control in its settings and close it"))
             self.control_box.append(grp)
+        if self.throttle_setups:
+            self._add_throttles()
         choices = self.aircraft_choices() if any(n["aircraft"] for n in self.control_notes.values()) else {}
         for i, d in enumerate(devices):
             grp = Adw.PreferencesGroup(title=esc(d), description="As saved by MSFS. This page never changes them; "
@@ -130,6 +135,22 @@ class ControlsTabMixin:
         row.search_text = " ".join([lay.text, *lines[1:]]).lower()
         row.device = lay.device
         return row
+
+    def _add_throttles(self):
+        grp = Adw.PreferencesGroup(title="Throttle Stops")
+        for s in self.throttle_setups:
+            bad = throttles.problems(s.values)
+            using = next((k["name"] for k in throttles.saved(s.package) if k["values"] == s.values), None)
+            row = Adw.ActionRow(title=esc(s.name), activatable=True, tooltip_text="Set idle, climb, TO GA and the other stops",
+                                subtitle=esc(bad[0] if bad else f"In use: {using}" if using else f"Set {s.when}"))
+            if bad:
+                row.add_prefix(Gtk.Image(icon_name="mlm-dialog-warning-symbolic", css_classes=["warning"]))
+            row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+            row.connect("activated", lambda *_, s=s: ThrottleDialog(self, s).present(self))
+            row.search_text, row.device = f"throttle stops detents {s.name}".lower(), None
+            grp.add(row)
+            self._control_rows.append((grp, row))
+        self.control_box.append(grp)
 
     def _add_lost_notes(self):
         grp = Adw.PreferencesGroup(title="Notes Without a Layout",
@@ -237,6 +258,10 @@ class ControlsTabMixin:
         lay = next(x for x in self.layouts if x.file == file)
         {"show": LayoutDialog, "compare": CompareDialog,
          "note": lambda win, x: NoteDialog(win, x, self.control_notes.get(x.file))}[kind](self, lay).present(self)
+
+    def throttle_for_screenshot(self, what):
+        want, _, demo = what.partition("=")
+        ThrottleDialog(self, self.throttle_setups[0], want, demo).present(self)
 
     def checkup_for_screenshot(self, what):
         want, _, test = what.partition("=")

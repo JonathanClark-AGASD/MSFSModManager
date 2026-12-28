@@ -276,6 +276,23 @@ choosing and editing a layout is still done in the sim, under Settings → Contr
 
 MSFS saves a change when you leave its settings or close it. Press Refresh to see it here.
 
+### Throttle stops (A32NX)
+
+The FlyByWire A32NX, and aircraft built on it, keep one throttle calibration for all your throttles.
+**Controls → Throttle Stops** sets it from the real levers, with the sim closed:
+
+1. Choose the controller and the lever for each engine. Move one to see its number change.
+2. Put all levers in a stop, let go, and press **Set**. Repeat for every stop.
+3. Move the levers again: below the stops you see which one each lever is in. Press **Save**.
+
+Every stop gets some width, and stops can't overlap. A stop without width makes full reverse snap back to
+idle. The calibration from before is always kept, and **Use** switches between saved ones, such as one for
+each throttle. The aircraft reads it the next time it loads.
+
+- In MSFS, leave the levers without a dead zone or a sensitivity curve, or the stops won't match.
+- If a lever works backwards in the aircraft, switch on **Reverse Axis** for it in MSFS.
+- If the aircraft isn't listed, load it once and press Save and Apply on the flyPad's throttle calibration page.
+
 ### Checking a controller
 
 **Controls → Check a Controller…** shows every axis and button live, and has three tests:

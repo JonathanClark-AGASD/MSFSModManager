@@ -1602,7 +1602,7 @@ def write_ini_values(path, changes, backup_dir=None):
         elif "=" in t and not t.startswith(";"):
             k = t.split("=", 1)[0].strip()
             if (section, k) in left:
-                lines[i] = f"{k}={left.pop((section, k))}"
+                lines[i] = re.match(r"[^=]*=[ \t]*", line).group() + left.pop((section, k))   # spacing stays
     if left:
         raise InstallError("settings not found in the file: " + ", ".join(k for _, k in left))
     write_atomic(path, nl.join(lines).encode("utf-8"))

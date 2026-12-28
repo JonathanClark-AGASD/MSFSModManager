@@ -287,7 +287,8 @@ class RestoreDialog(_Dialog):
             axes = sum(map(len, b.axes.values()))
             return f"{len(b.notes)} {'note' if len(b.notes) == 1 else 'notes'}, {len(b.checkups)} saved " \
                    f"{'check-up' if len(b.checkups) == 1 else 'check-ups'}, " \
-                   f"{axes} control {'name' if axes == 1 else 'names'}. Added to the ones here now"
+                   f"{axes} control {'name' if axes == 1 else 'names'}, {len(b.stops)} throttle " \
+                   f"{'calibration' if len(b.stops) == 1 else 'calibrations'}. Added to the ones here now"
         if part == "linux":
             return f"{n} {'program' if n == 1 else 'programs'}. Replaces the list here now"
         if part == "exe":

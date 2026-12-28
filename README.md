@@ -59,6 +59,8 @@ Every tab has a side menu on the left for what it lists.
 - **Check a Controller…** (Controls tab): a live view of every axis and button, and three short tests that
   look for drift, flickering, short travel, dropouts, one control disturbing another, and buttons that
   count twice. Axes and buttons can have your own names. Results can be saved to compare before and after a repair.
+- **Throttle Stops** (Controls tab): set the A32NX's idle, climb, TO GA and other stops from the real levers, and keep
+  one calibration per throttle.
 - **Launch MSFS** (top bar): starts the sim through Steam, optionally after switching to a profile
   from its menu, then starts the Linux side programs switched to start with it.
 - **Launch in VR…** (in the Launch MSFS menu): for a headset used with

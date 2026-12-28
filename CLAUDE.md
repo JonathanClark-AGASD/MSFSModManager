@@ -68,6 +68,8 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
 - `controllers.py` (live values and tests; `HELPER` is a read-only script run by the host's Python, because
   the sandbox can't open controllers and needs no new permission this way) and `checkup_dialog.py`. Test
   new analysis on made-up curves (`tests/test_controllers.py`).
+- `throttles.py` (throttle stops of the A32NX and aircraft built on it: `ThrottleConfiguration.ini`, checks, saved
+  calibrations; no GTK) and `throttle_dialog.py`. It writes to a real aircraft's file: test with `MLM_ROAMING`.
 - `backup.py` (Back Up / Restore: the file format, checks, the undo journal; no GTK) and
   `backup_dialogs.py` (its two dialogs). Anything new the app stores belongs in a backup too:
   add it to `_collect`, `_PATTERNS` and a `_restore_…` step.
@@ -110,7 +112,9 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   `MLM_VARIANT=MD82|MD83|MD88`, `MLM_ADDON_FILTER=<category>|Programs|Store|Conflicts|Health`,
   `MLM_PICTURE=<registration>`, `MLM_AIRCRAFT_PICTURE=<package>`, `MLM_PICTURE_SIZE=small|medium|large`,
   `MLM_CONTROLS=show|note|compare:<layout file>` or a copy's path, `MLM_CHECKUP=<name part>[=rest|move|buttons|name|button|live]`
-  (a real controller, only read; allow 21 s or more for a test),
+  (a real controller, only read; allow 21 s or more for a test), `MLM_THROTTLE=<name part>[=demo|bad|save]`
+  (Throttle Stops; set `MLM_ROAMING=<folder>` to a scratch copy holding `WASM/…/work/ThrottleConfiguration.ini`,
+  `save` writes to it),
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
   `MLM_PREFS=1`, `MLM_VR=<state from vr.STATES>|missing` (the Launch in VR dialog, starts nothing;
   `MLM_VR_OPTION=1` adds the launch option warning), `MLM_VR_ASK=1` (Headset not connected; don't answer it), `MLM_FAILURE=1|open` (a really failing host program: the Details dialog),

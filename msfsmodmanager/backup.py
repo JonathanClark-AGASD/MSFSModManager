@@ -5,7 +5,8 @@ The file is a zip (its own extension, so it is never taken for an add-on downloa
   settings.json           preferences, add-on profiles, Linux side programs
   sim/exe.xml, sim/maddogx.ini
   backups/…               the app's safety copies of those two
-  controls/*.json         notes about control layouts, saved controller check-ups, names for axes and buttons
+  controls/*.json         notes about control layouts, saved controller check-ups, names for axes and buttons,
+                          throttle stops
   names/*.json            renames: the original and the new name
   pictures/…              kept original pictures and the user's own images
   applied/<key>/<path>    the pictures now in use, by their path in the add-on's package
@@ -29,7 +30,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 
-from . import __version__, companions, controllers, controls, convert, core, names
+from . import __version__, companions, controllers, controls, convert, core, names, throttles
 
 FORMAT = 2                 # 2 adds controls/; a backup without it is still written as 1
 EXT = ".msfsbackup"
@@ -38,7 +39,7 @@ PARTS = {
     "linux": "Linux side programs",
     "exe": "Programs MSFS starts (exe.xml)",
     "maddog": "Maddog X settings",
-    "controls": "Control notes and controller check-ups",
+    "controls": "Control notes, check-ups and throttle stops",
     "names": "Renamed add-ons and liveries",
     "pictures": "Chosen pictures",
     "converted": "Originals of converted liveries",
@@ -84,7 +85,7 @@ _PATTERNS = [(re.compile(p + r"\Z", re.I if "png" in p else 0), part, limit) for
     (r"settings\.json", "settings", MAX_SMALL),
     (r"sim/exe\.xml", "exe", MAX_SMALL),
     (r"sim/maddogx\.ini", "maddog", MAX_SMALL),
-    (r"controls/(?:notes|checkups|axes)\.json", "controls", MAX_SMALL),
+    (r"controls/(?:notes|checkups|axes|throttles)\.json", "controls", MAX_SMALL),
     (r"names/[a-z0-9-]+\.json", "names", MAX_SMALL),
     (rf"pictures/{_KEY}/original/\.(?:existed|targets)", "pictures", MAX_SMALL),
     (rf"pictures/{_KEY}/original/(?:.+/)?{_IMG}", "pictures", MAX_IMAGE),
@@ -389,6 +390,9 @@ def _collect(community, include_converted):
     axes = controllers.all_axis_names()
     if axes:
         data.append(("controls/axes.json", json.dumps({"names": axes}, indent=2).encode()))
+    stops = throttles.for_backup()
+    if stops:
+        data.append(("controls/throttles.json", json.dumps({"saved": stops}, indent=1).encode()))
     home = names._home()
     for f in sorted(os.listdir(home)) if os.path.isdir(home) else []:
         rec = _clean_name(core.read_json(os.path.join(home, f)))
@@ -514,6 +518,7 @@ class Backup:
     notes: list = field(default_factory=list)        # about control layouts
     checkups: list = field(default_factory=list)     # saved controller check-ups, oldest first
     axes: dict = field(default_factory=dict)         # {controller: {axis or button: name}}
+    stops: list = field(default_factory=list)        # saved throttle stops, newest first
 
     @property
     def parts(self):
@@ -606,6 +611,8 @@ def _check(path, z, community):
         b.checkups = controllers.clean_results(_json(z, "controls/checkups.json"))
     if "controls/axes.json" in have:
         b.axes = controllers.clean_axis_names(_json(z, "controls/axes.json"))
+    if "controls/throttles.json" in have:
+        b.stops = throttles.clean_saved(_json(z, "controls/throttles.json"))
     for n in sorted(have):
         if n.startswith("names/"):
             rec = _clean_name(_json(z, n))
@@ -623,7 +630,7 @@ def _check(path, z, community):
                                 if k != "linux_programs"),
                 "linux": len(b.settings.get("linux_programs", [])),
                 "exe": int(bool(b.exe)), "maddog": int("sim/maddogx.ini" in have), "names": len(b.names),
-                "controls": len(b.notes) + len(b.checkups) + sum(map(len, b.axes.values())),
+                "controls": len(b.notes) + len(b.checkups) + sum(map(len, b.axes.values())) + len(b.stops),
                 "pictures": len(m["pictures"]) or sum(n.startswith("pictures/") for n in have),
                 "converted": sum(n.startswith("converted/") and n.count("/") == 2 for n in have)}
     installed = _installed(community)
@@ -1034,6 +1041,11 @@ def _restore_controls(b, j, out, community, stage):
         here = controllers.all_axis_names()
         controllers.write_axis_names({**here, **{c: {**here.get(c, {}), **got} for c, got in b.axes.items()}})
         out.done.append(_count(sum(map(len, b.axes.values())), "control name"))
+    if b.stops:                     # only to the saved ones: the aircraft's own file is left alone
+        j.track(throttles._saved_file())
+        names_here = {(s["package"], s["name"]) for s in b.stops}
+        throttles.write_saved(b.stops + [s for s in throttles.saved() if (s["package"], s["name"]) not in names_here])
+        out.done.append(_count(len(b.stops), "saved throttle calibration"))
 
 
 def _restore_exe(b, j, out, community, stage):

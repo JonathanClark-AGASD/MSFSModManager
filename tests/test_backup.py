@@ -156,6 +156,25 @@ class Base(unittest.TestCase):
 
 
 class ControlsTest(Base):
+    def test_throttle_stops_only_go_to_the_saved_ones(self):
+        from test_throttles import ini, t
+        work = os.path.join(self.tmp, "roaming", "WASM", "MSFS2020", "flybywire-aircraft-a320-neo", "work")
+        os.makedirs(work)
+        path = os.path.join(work, t.FILE)
+        with open(path, "w") as fh:
+            fh.write(ini())
+        with mock.patch.dict(os.environ, MLM_ROAMING=os.path.join(self.tmp, "roaming")):
+            self.save()
+            values = t.setups()[0].values
+            self.machine("two")
+            t.keep("flybywire-aircraft-a320-neo", "Echo", values)
+            stamp = os.stat(path).st_mtime_ns
+            out = self.restore(("controls",))
+            self.assertIn("1 saved throttle calibration", out.done)
+            got = t.saved()
+            self.assertEqual((len(got), got[1]["name"], got[0]["values"]), (2, "Echo", values))
+            self.assertEqual(os.stat(path).st_mtime_ns, stamp)
+
     NOTE = {"file": "f1", "name": "Mine", "device": "Yoke", "kind": "Airplanes", "note": "brakes", "aircraft": []}
 
     def check(self, when):

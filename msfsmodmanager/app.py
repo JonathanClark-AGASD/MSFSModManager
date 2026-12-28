@@ -895,6 +895,8 @@ class App(Adw.Application):
                 GLib.timeout_add(1500, lambda: (dlg.restore(dlg.chosen()) if go else dlg.confirm(), False)[1])
         if os.environ.get("MLM_CONTROLS"):  # screenshot testing: show|note|compare:<layout file>, or a copy's path
             win.controls_for_screenshot(os.environ["MLM_CONTROLS"])
+        if os.environ.get("MLM_THROTTLE"):  # screenshot testing: a controller's name part, then maybe =demo, =bad or =save (with MLM_ROAMING)
+            win.throttle_for_screenshot(os.environ["MLM_THROTTLE"])
         if os.environ.get("MLM_CHECKUP"):  # screenshot testing: a controller's name part, then maybe =<test key> or =name or =button
             win.checkup_for_screenshot(os.environ["MLM_CHECKUP"])
         if os.environ.get("MLM_RENAME"):  # screenshot testing: rename dialog for a package

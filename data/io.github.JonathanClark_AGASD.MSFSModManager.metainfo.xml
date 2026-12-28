@@ -69,6 +69,17 @@
     <category>Simulation</category>
   </categories>
   <releases>
+    <release version="0.7.1" date="2026-12-27" type="stable">
+      <description>
+        <p>Early build. Clearer installs:</p>
+        <ul>
+          <li>Updates whose author kept the same version number are recognised by their files, and dates tell the two copies apart</li>
+          <li>What Changed lists those updates, and going back from them</li>
+          <li>A warning for liveries that replace the aircraft's 3D model or systems files, which can break other liveries</li>
+          <li>A warning for liveries without livery.cfg, which the sim probably won't list</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-27" type="stable">
       <description>
         <p>Early build. New in this version:</p>

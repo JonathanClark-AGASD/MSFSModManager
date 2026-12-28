@@ -132,6 +132,8 @@ def _clean_settings(s):
     out = {}
     if s.get("picture_size") in ("small", "medium", "large"):
         out["picture_size"] = s["picture_size"]
+    if s.get("keep_previous") is True:
+        out["keep_previous"] = True
     path = _text(s.get("community_path"), 4096)
     if path.startswith("/"):
         out["community_path"] = path
@@ -989,6 +991,8 @@ def _restore_settings(b, j, out, community):
     s = b.settings
     j.track(core.SETTINGS_FILE)
     change = {"profiles": s.get("profiles"), "picture_size": s.get("picture_size"), "sort": s.get("sort")}
+    if s.get("keep_previous"):
+        change["keep_previous"] = True
     if s.get("installed"):   # added to the dates known here; the later install of the two counts
         here = core.load_settings().get("installed")
         here = dict(here) if isinstance(here, dict) else {}

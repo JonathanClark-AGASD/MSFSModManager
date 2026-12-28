@@ -434,6 +434,9 @@ class AddonsTabMixin:
             row.add_suffix(self._conflict_tag(self._conflict_paths[p.path], p))
         if extra is not None:
             row.add_suffix(extra)
+        back = self.go_back_button(p)
+        if back:
+            row.add_suffix(back)
         pick = self._package_picture_action(p)
         if pick:
             pbtn = Gtk.Button(icon_name="mlm-insert-image-symbolic", tooltip_text=pick[0], valign=Gtk.Align.CENTER)
@@ -630,6 +633,8 @@ class AddonsTabMixin:
         if p.category == "Aircraft":
             body = "This removes the aircraft itself: " + body + \
                    ". To stop loading it without removing it, switch it off instead."
+        if p.name in self.previous:
+            body += "\n\nIts kept previous version stays, under Storage."
         self._confirm_removal(f"Remove {p.title}?", body, lambda: core.remove_package(p))
 
     def _health_group(self):

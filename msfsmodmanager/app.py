@@ -23,6 +23,7 @@ from . import sorting  # noqa: E402
 from . import installers  # noqa: E402
 from . import launcher  # noqa: E402
 from . import names  # noqa: E402
+from . import previous  # noqa: E402
 from . import runlog  # noqa: E402
 from . import selfupdate  # noqa: E402
 from . import vr  # noqa: E402
@@ -38,6 +39,7 @@ from .storage_tab import StorageTabMixin  # noqa: E402
 from .addons_tab import AddonsTabMixin  # noqa: E402
 from .liveries_tab import LiveriesTabMixin  # noqa: E402
 from .controls_tab import ControlsTabMixin  # noqa: E402
+from .previous_dialog import PreviousMixin  # noqa: E402
 from .trouble_tab import TroubleTabMixin  # noqa: E402
 
 
@@ -47,12 +49,13 @@ TABS = ("aircraft", "all", "addons", "storage", "controls", "trouble")   # in th
 
 
 class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, LiveriesTabMixin,
-             ControlsTabMixin, TroubleTabMixin, SelectMixin, Adw.ApplicationWindow):
+             ControlsTabMixin, TroubleTabMixin, PreviousMixin, SelectMixin, Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="MSFS 24 Mod Manager", default_width=1180, default_height=780)
         self.liveries = []
         self.variant = "all"
         self.pending_removals = []
+        self.previous = {}              # kept previous versions, by package name
         self.sort_modes = core.load_settings().get("sort")
         if not isinstance(self.sort_modes, dict):
             self.sort_modes = {}
@@ -211,6 +214,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.outer.set_visible_child_name("app" if found else "setup")
         self.liveries = core.scan_all()
         self.packages = core.scan_packages()
+        self.previous = previous.copies()
         sorting.note(self.packages)
         self.dates, self.new_names = sorting.dates(), sorting.new_names()
         self._livery_sizes = {}
@@ -742,6 +746,13 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
                                    subtitle=GLib.markup_escape_text(core.disabled_path(core.community2024_path())),
                                    subtitle_selectable=True))
         page.add(hold)
+        old = Adw.PreferencesGroup(title="Previous Versions")
+        keep = Adw.SwitchRow(title="Keep the old version when updating", active=previous.on_by_default(),
+                             subtitle="Starts with the box ticked when an install replaces an add-on. Each kept "
+                                      "version takes as much space as the add-on; the Storage tab lists them")
+        keep.connect("notify::active", lambda r, _p: core.save_settings(keep_previous=r.get_active() or None))
+        old.add(keep)
+        page.add(old)
         prefs.add(page)
         prefs.present(self)
 
@@ -947,6 +958,12 @@ class App(Adw.Application):
                     win.refresh()
                 else:                               # the last one the way a click does it
                     win._search_do(lambda: culprit.answer(culprit.load(), last == "y"), "Answered")
+        if os.environ.get("MLM_PREVIOUS"):  # screenshot testing: the kept versions (1), or Go Back's question
+            what = os.environ["MLM_PREVIOUS"]
+            if not what.startswith("go:"):
+                win.show_previous() if what == "1" else win.confirm_go_back(what)
+            elif os.environ.get("MLM_SCRATCH") == core.community_path():
+                win._go_back(win.previous[what[3:]])
         if os.environ.get("MLM_RENAME"):  # screenshot testing: rename dialog for a package
             win.rename(names.for_package(next(p for p in win.packages if p.name == os.environ["MLM_RENAME"])))
         if os.environ.get("MLM_JUMP"):  # screenshot testing: jump from Storage to a package

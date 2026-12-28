@@ -13,6 +13,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from . import convert  # noqa: E402
 from . import core  # noqa: E402
 from . import help as helpdoc  # noqa: E402
+from . import previous  # noqa: E402
 from .widgets import details_expander  # noqa: E402
 
 
@@ -168,10 +169,9 @@ class InstallDialog(Adw.Dialog):
             lines.append(f"• {os.path.basename(src)}: {what}")
         updates = all(e.change == "newer" for _, e in self.conflicts)
         heading = "Updates available" if updates else "Already installed"
-        body = "\n".join(lines) + "\n\n" + ("Install the new versions? The old ones go to the trash."
-                                            if updates else
-                                            "Replace the installed copies? The old ones go to the trash.")
-        dlg = Adw.AlertDialog(heading=heading, body=body)
+        body = "\n".join(lines) + "\n\n" + ("Install the new versions?" if updates else "Replace the installed copies?")
+        dlg = Adw.AlertDialog(heading=heading, body=body + " The old ones go to the trash.")
+        tick = self._keep_tick(dlg, body)
         dlg.add_response("cancel", "Keep Existing")
         dlg.add_response("replace", "Update" if updates else "Replace")
         dlg.set_response_appearance("replace", Adw.ResponseAppearance.SUGGESTED if updates
@@ -181,9 +181,27 @@ class InstallDialog(Adw.Dialog):
         def on_resp(_d, resp):
             if resp == "replace":
                 self.close()
-                InstallDialog(self.win, [src for src, _ in self.conflicts], replace=True).present(self.win)
+                InstallDialog(self.win, [src for src, _ in self.conflicts],
+                              replace="keep" if tick and tick.get_active() else True).present(self.win)
         dlg.connect("response", on_resp)
         dlg.present(self)
+
+    def _keep_tick(self, dlg, body):
+        """The tick to keep the old version, with the space it takes; None if nothing can be kept."""
+        names = {e.replaces for _, e in self.conflicts if e.replaces}
+        if not names:
+            return None
+        size = core.human_size(sum(p.size for p in self.win.packages if p.name in names))
+        many = len(names) > 1
+        label = f"Keep the old version{'s' if many else ''} to go back to ({size})"
+        if names & set(self.win.previous):
+            label += f"\nThe {'ones' if many else 'one'} kept earlier will go to the trash"
+        tick = Gtk.CheckButton(child=Gtk.Label(label=label, wrap=True, xalign=0), halign=Gtk.Align.CENTER)
+        tick.connect("toggled", lambda t: dlg.set_body(
+            body + ("" if t.get_active() else " The old ones go to the trash.")))
+        tick.set_active(previous.on_by_default())
+        dlg.set_extra_child(tick)
+        return tick
 
 
 class InstallDialogConvert(InstallDialog):

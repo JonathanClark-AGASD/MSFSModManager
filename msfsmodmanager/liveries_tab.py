@@ -333,6 +333,9 @@ class LiveriesTabMixin:
             rn.add_css_class("flat")
             rn.connect("clicked", lambda *_: self.rename(names.for_package(p)))
             suffixes.append(rn)
+        back = self.go_back_button(p)
+        if back:
+            suffixes.append(back)
         suffixes.append(self._package_switch(p, f"the whole pack ({plural(len(lvs))})"))
         rm = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remove the whole pack",
                         valign=Gtk.Align.CENTER)
@@ -402,6 +405,9 @@ class LiveriesTabMixin:
             cv.set_child(cbox)
             cv.connect("clicked", lambda *_: self.confirm_convert([lv]))
             row.add_suffix(cv)
+        back = None if lv.builtin else self.go_back_button(pkg)
+        if back:
+            row.add_suffix(back)
         if lv.builtin:
             row.add_suffix(pill("Included", "builtin"))
         elif not lv.enabled:                        # switched off: switch it on to change it

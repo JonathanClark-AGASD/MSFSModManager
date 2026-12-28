@@ -949,8 +949,9 @@ def compare_versions(old, new):
 class AlreadyInstalled(InstallError):
     """Raised when a download is already installed; carries what an update would change."""
 
-    def __init__(self, names, old="", new=""):
+    def __init__(self, names, old="", new="", replaces=""):
         self.names, self.old, self.new = names, old, new
+        self.replaces = replaces      # the package that would make way (its old version can be kept)
         self.change = compare_versions(old, new)
         msg = "already installed as " + ", ".join(names)
         if self.change == "newer":
@@ -964,16 +965,17 @@ class AlreadyInstalled(InstallError):
 
 def _place(staged, community, name, replace, log, folder=None):
     """Move a staged package into place. A new one goes to `folder` (default Community); one that
-    is already installed is replaced where it is (Community or Community2024, on or off)."""
+    is already installed is replaced where it is (Community or Community2024, on or off): the old one goes to the trash,
+    or with replace="keep" becomes its kept previous version."""
     dupes = _same_livery_elsewhere(staged, community, name)
-    final = os.path.join(folder or community, name)
+    final, kept = os.path.join(folder or community, name), ""
     existing = next((os.path.join(f, name) for f, _ in addon_folders(community)
                      if os.path.exists(os.path.join(f, name))), "")
     if not replace and (dupes or existing):
         old = package_version(existing) if existing else ""
         new = package_version(staged)
         shutil.rmtree(staged, ignore_errors=True)
-        raise AlreadyInstalled(sorted(set(list(dupes) + ([name] if existing else []))), old, new)
+        raise AlreadyInstalled(sorted(set(list(dupes) + ([name] if existing else []))), old, new, name if existing else "")
     for d, path in sorted(dupes.items()):
         log(f"Replacing existing {d}")
         trash(path)
@@ -983,10 +985,19 @@ def _place(staged, community, name, replace, log, folder=None):
             log(f"Updating {name}: v{old} → v{new}")
         else:
             log(f"Replacing existing {name}")
-        trash(existing)
+        if replace == "keep":
+            from . import previous
+            kept = previous.keep(existing, staged, community, log)
+        if not kept:
+            trash(existing)
         final = existing   # same folder as before: Community or Community2024, kept on or off
     os.makedirs(os.path.dirname(final), exist_ok=True)
-    os.rename(staged, final)
+    try:
+        os.rename(staged, final)
+    except OSError:
+        if kept:
+            os.rename(kept, final)
+        raise
     return final
 
 
@@ -1120,6 +1131,7 @@ def _archive_size(archive):
 def install(source, community=None, replace=False, log=print, progress=None, leave_out=False,
             decide=None):
     """Install every livery/package found in a download (archive or folder). Returns installed paths.
+    replace: False raises AlreadyInstalled; True trashes what is replaced; "keep" keeps it (previous.py).
     progress(fraction) is called while files are copied; progress(None) means 'working'.
 
     Scripts and programs in the download are refused, unless leave_out is True (they are left out

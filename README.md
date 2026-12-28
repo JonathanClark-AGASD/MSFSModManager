@@ -165,7 +165,8 @@ flatpak override --user --filesystem=/path/to/your/Community/.. io.github.Jonath
   Archive entries that would land outside the target folder are refused.
 - **Leftovers:** parts of a download that aren't Community packages, such as optional
   core-file patches, are listed as not installed.
-- **Replacing:** installing a livery that's already present asks before replacing it.
+- **Replacing:** installing a livery that's already present asks before replacing it. A tick keeps the old version, so
+  **Go Back** can swap the two again (off by default: it takes as much space as the add-on).
 - **Removing:** **Remove** shows an **Undo** button for a few seconds, then moves the files to
   your desktop trash, where they can still be restored. **Delete Permanently** frees the space
   straight away and can't be undone. Liveries that ship with an aircraft are marked

@@ -9,7 +9,7 @@ import shutil
 import stat
 from dataclasses import dataclass
 
-from . import aircraft, core
+from . import aircraft, core, previous
 
 CATEGORIES = (
     ("aircraft", "Add-on aircraft"),
@@ -151,6 +151,9 @@ def scan(packages=None, community=None):
         if not p.enabled:
             detail.append("switched off")
         items.append(Item(p.title, _package_kind(p), p.size, " · ".join(detail), p.name, p.path, p.only2024))
+
+    for c in previous.copies(community).values():
+        items.append(Item(c.title, "addons", c.size, "kept previous version" + (f", v{c.version}" if c.version else "")))
 
     packages_dir = os.path.dirname(community.rstrip("/"))
     local = aircraft._official_installs(packages_dir)

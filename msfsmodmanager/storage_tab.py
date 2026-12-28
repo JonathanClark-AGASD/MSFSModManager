@@ -41,7 +41,13 @@ class StorageTabMixin:
         box.append(self.storage_bar)
         self.cache_button = Gtk.Button(halign=Gtk.Align.END, visible=False)
         self.cache_button.connect("clicked", lambda *_: self.confirm_clear_cache())
-        box.append(self.cache_button)
+        self.previous_button = Gtk.Button(visible=False, tooltip_text="Go back to one, or remove them to free the space")
+        self.previous_button.connect("clicked", lambda *_: self.show_previous())
+        self.cache_button.set_halign(Gtk.Align.FILL)
+        tidy = Gtk.Box(spacing=12, halign=Gtk.Align.END)
+        tidy.append(self.previous_button)
+        tidy.append(self.cache_button)
+        box.append(tidy)
         # every item, biggest first (the side menu is the bar's key and the filter)
         frow = Gtk.Box(spacing=12, margin_top=12)
         self.storage_shown = Gtk.Label(xalign=0, hexpand=True, valign=Gtk.Align.START, margin_top=8)
@@ -126,6 +132,9 @@ class StorageTabMixin:
             self.storage_list.append(self._storage_row(item, total))
         self._storage_scale()
         self._update_cache_button()
+        self.previous_button.set_visible(bool(self.previous))
+        self.previous_button.set_label(
+            f"Previous Versions ({core.human_size(sum(c.size for c in self.previous.values()))})…")
 
     def _update_cache_button(self, running=None):
         cache = self.storage_report.cache if self.storage_report else None

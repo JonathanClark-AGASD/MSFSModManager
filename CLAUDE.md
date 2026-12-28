@@ -71,6 +71,8 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
 - `culprit.py` (the search for the add-on that breaks the sim: order, `where(answers)`, moves with undo; no GTK)
   and `trouble_tab.py`. While a search runs, on/off is not the person's own setup: anything that stores or applies it
   must call `search_blocks()` first.
+- `previous.py` (optional: the version an update replaced, in `Packages/.mlm-previous`; `install(replace="keep")`, no GTK) and
+  `previous_dialog.py`.
 - `simupdate.py` (notices a sim update: the version inside the program file, Steam's app record; only reads, no GTK).
 - `throttles.py` (throttle stops of the A32NX and aircraft built on it: `ThrottleConfiguration.ini`, checks, saved
   calibrations; no GTK) and `throttle_dialog.py`. It writes to a real aircraft's file: test with `MLM_ROAMING`.
@@ -130,7 +132,7 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   library whose prefix is a scratch sim to try it there), `MLM_SELECT=<n>|all` (select mode on the shown tab; `MLM_SELECT_ASK=1` also opens the
   removal dialog), `MLM_SIZE=<w>x<h>` (window size), `MLM_SORT=name|size|date` (every tab's sort order, not saved), `MLM_ACTION=<name,…>` (run window
   actions as their shortcuts would: `shortcuts`, `search`, `tab-1`…`tab-5`), `MLM_BACK_UP=1|<file to save>`, `MLM_RESTORE=1|<backup>`
-  (with `MLM_RESTORE_NOW=ask|go`; `go` restores, so scratch sims only), `MLM_ADD_PROGRAM=1`, `MLM_PROGRAM_OPTIONS=<exe path>`, `MLM_INSTALL_MENU=1`, `MLM_SCROLL_TO=<pixels>`,
+  (with `MLM_RESTORE_NOW=ask|go`; `go` restores, so scratch sims only), `MLM_ADD_PROGRAM=1`, `MLM_PROGRAM_OPTIONS=<exe path>`, `MLM_INSTALL_MENU=1`, `MLM_PREVIOUS=1|<package>` (the kept versions, or the Go Back question; `go:<package>` goes back, with `MLM_SCRATCH` as above), `MLM_SCROLL_TO=<pixels>`,
   `MLM_KEEP_PROGRAM=<exe name>` (the Keep this program? question; don't answer it),
   `MLM_ADDON_FILTER=Conflicts` (duplicate airports), `MLM_KEEP=<package or Store id>` (Keep This
   One on a conflict: it switches add-ons off, so scratch sims only).

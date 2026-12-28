@@ -239,6 +239,18 @@ folder's date when the app first saw it.
 **Keyboard:** **Ctrl+F** searches the tab you're on, **Ctrl+O** opens Install and **Ctrl+1** to
 **Ctrl+4** switch tabs. **Ctrl+?** (or Menu → Keyboard Shortcuts) lists them all.
 
+**Going back to the previous version:** when an install would replace an add-on, tick **Keep the old
+version** and the app sets it aside instead of trashing it. The add-on then gets a **Go Back** arrow.
+Going back swaps the two, so you can return to the newer one the same way. It works only while MSFS
+is closed.
+
+- It's off unless you tick it, because a kept version takes as much space as the add-on. To have the
+  box start ticked, use Menu → Preferences.
+- There's never more than one per add-on: a newer one replaces it.
+- The Storage tab lists them all under **Previous Versions**, to go back to or remove.
+- They wait in `.mlm-previous`, a hidden folder next to Community, and aren't put in backups.
+- Aircraft that come as a Windows installer replace their own files, so nothing can be kept for them.
+
 **Clear the rolling cache:** on the Storage tab, **Clear Rolling Cache** deletes the sim's
 `ROLLINGCACHE.CCC` to free the space. It only works while MSFS is closed and can't be undone. MSFS
 makes the file again and streams more at first. The button only appears when the file is in the

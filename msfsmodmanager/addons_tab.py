@@ -732,6 +732,7 @@ class AddonsTabMixin:
             return
         msg = {"nested": f"Moved {', '.join(p.packages)} into place",
                "layout": f"Rebuilt the file list of {p.packages[0]}",
+               "replaces": f"Switched off {p.packages[0]}",
                "aircraft-off": f"Switched on {p.packages[-1]}",
                "leftovers": "Moved the leftover work files to the trash"}.get(p.kind, "Fixed")
         self.refresh()

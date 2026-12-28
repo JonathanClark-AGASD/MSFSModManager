@@ -213,6 +213,38 @@ class MissingAircraftTests(unittest.TestCase):
         self.assertEqual(len(asked[0].scripts), 1)
         self.assertFalse(os.path.exists(os.path.join(pkg, "fix.bat")))
 
+    def test_asks_about_a_livery_that_replaces_the_aircraft_or_has_no_name(self):
+        jet = self.aircraft_pkg("ExampleJet")
+        src = os.path.join(self.d, "dl")
+        os.makedirs(src)
+        base = livery_dir(src, "pack-a", "ExampleJet")
+        for root in (jet if os.path.isdir(os.path.join(jet, "SimObjects")) else os.path.join(self.community, "the-jet"), base):
+            model = os.path.join(root, "SimObjects", "Airplanes", "ExampleJet", "common", "model")
+            os.makedirs(model)
+            open(os.path.join(model, "jet.gltf"), "w").close()
+        bare = os.path.join(src, "pack-b", "SimObjects", "Airplanes", "ExampleJet", "liveries", "me", "Red")
+        os.makedirs(os.path.join(bare, "texture.exterior"))
+        with open(os.path.join(src, "pack-b", "manifest.json"), "w") as fh:
+            json.dump({"title": "pack-b"}, fh)
+        asked = []
+        with self.assertRaises(core.InstallCancelled):
+            core.install(src, community=self.community, log=self.log.append, decide=lambda r: asked.append(r))
+        self.assertEqual(asked[0].aircraft, [])
+        self.assertEqual(len(asked[0].notes), 2)
+        self.assertIn("its own 3D model for", asked[0].notes[0])
+        self.assertIn("livery.cfg", asked[0].notes[1])
+        heading, body, buttons = core.review_text(asked[0])
+        self.assertEqual((heading, buttons), ("Check this livery first", [("install", "Install Anyway")]))
+        core.install(src, community=self.community, log=self.log.append)
+        from msfsmodmanager import health
+        found = {p.kind: p for p in health.check(self.community)}
+        self.assertEqual(found["no-livery-cfg"].packages, ["pack-b"])
+        undo = found["replaces"].fix()
+        self.assertNotIn("replaces", [p.kind for p in health.check(self.community) if p.packages == ["the-jet"]])
+        self.assertFalse(os.path.exists(os.path.join(self.community, "pack-a")))
+        undo()
+        self.assertTrue(os.path.exists(os.path.join(self.community, "pack-a")))
+
     def test_cancel_installs_nothing_and_cli_only_warns(self):
         src = os.path.join(self.d, "dl")
         os.makedirs(src)

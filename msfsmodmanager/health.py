@@ -24,7 +24,7 @@ WORK_GRACE = 3600            # .mlm-work folders younger than this may belong to
 
 @dataclass
 class Problem:
-    kind: str                # nested, layout, no-aircraft, aircraft-off, empty, not-package, leftovers
+    kind: str                # nested, layout, no-livery-cfg, replaces, no-aircraft, aircraft-off, empty, not-package, leftovers
     title: str               # plain-language headline
     detail: str              # one or two sentences: what it means, what the fix does
     packages: list = field(default_factory=list)   # folder names shown with it
@@ -286,6 +286,96 @@ def _stock_ids(community):
     return ids
 
 
+def _airplane_dirs(pkg):
+    airplanes = core._ci(pkg, "SimObjects", "Airplanes")
+    try:
+        return [e for e in os.scandir(airplanes) if e.is_dir()] if airplanes else []
+    except OSError:
+        return []
+
+
+def nameless_liveries(pkg):
+    """Livery folders (names) with textures but no livery.cfg: the sim doesn't list those."""
+    out = []
+    for ac in _airplane_dirs(pkg):
+        root = core._ci(ac.path, "liveries")
+        for d in glob.glob(os.path.join(glob.escape(root), "*", "*")) if root else []:
+            try:
+                names = [n.lower() for n in os.listdir(d)]
+            except OSError:
+                continue
+            if "livery.cfg" not in names and any(n.startswith("texture") for n in names):
+                out.append(os.path.basename(d))
+    return sorted(out)
+
+
+def _aircraft_parts(acdir):
+    """The 3D model and systems files in an aircraft's folder: relative paths in lower case."""
+    out = set()
+    for d, dirs, files in os.walk(acdir):
+        rel = os.path.relpath(d, acdir).replace(os.sep, "/").lower()
+        if rel == ".":
+            dirs[:] = [n for n in dirs if n.lower() != "liveries"]
+            rel = ""
+        parts = rel.split("/")
+        for f in files:
+            f = f.lower()
+            if any(p == "model" or p.startswith("model.") for p in parts) or parts[-1] == "config" and f.endswith(".cfg"):
+                out.add(f"{rel}/{f}")
+    return out
+
+
+def replaced_aircraft(pkg, community):
+    """For a livery package that carries its own copy of an aircraft's 3D model or systems files:
+    [(aircraft folder, "3D model"|"systems files"|"3D model and systems files")]. Packages without
+    a livery are left alone: replacing files is what a mod for an aircraft is for."""
+    own = _aircraft_folders(pkg)
+    suspects = {}
+    for ac in _airplane_dirs(pkg):
+        if ac.name.upper() not in own and core._ci(ac.path, "liveries"):
+            parts = _aircraft_parts(ac.path)
+            if parts:
+                suspects[ac.name.upper()] = (ac.name, parts)
+    out = []
+    for folder, _ in core.addon_folders(community) if suspects else []:
+        for other in glob.glob(os.path.join(glob.escape(folder), "*")):
+            if os.path.basename(other) == os.path.basename(pkg.rstrip("/")):
+                continue
+            for key in _aircraft_folders(other) & set(suspects):
+                acdir = core._ci(other, "SimObjects", "Airplanes", key)
+                name, parts = suspects[key]
+                same = parts & _aircraft_parts(acdir)
+                if same:
+                    del suspects[key]
+                    model = any("/config/" not in f"/{p}" for p in same)
+                    systems = any("/config/" in f"/{p}" for p in same)
+                    out.append((name, " and ".join(w for w, y in (("3D model", model), ("systems files", systems)) if y)))
+    return out
+
+
+def _check_livery_packages(folder, community):
+    out = []
+    for name in sorted(os.listdir(folder), key=str.lower):
+        pkg = os.path.join(folder, name)
+        if name.startswith(".") or not os.path.isdir(pkg):
+            continue
+        nameless = nameless_liveries(pkg)
+        if nameless:
+            out.append(Problem(
+                "no-livery-cfg", f"{name}: a livery is incomplete" if len(nameless) == 1 else f"{name}: liveries are incomplete",
+                f"{', '.join(nameless[:3])}{' and others' if len(nameless) > 3 else ''}: livery.cfg, the file that names "
+                "a livery, is missing, so the sim probably won't list it. Look for a newer download, or tell the author.",
+                packages=[name], paths=[pkg]))
+        for ac, what in replaced_aircraft(pkg, community):
+            out.append(Problem(
+                "replaces", f"{name}: replaces parts of the aircraft",
+                f"This livery brings its own {what} for the {core.pretty_aircraft(ac)}, used for every livery. Others can "
+                "look wrong or invisible, and an aircraft update may not work properly. If you only fly this one, ignore this.",
+                packages=[name], paths=[pkg], fix_label="Switch Off",
+                fix=lambda pkg=pkg: _switch_off(pkg, community)))
+    return out
+
+
 class AircraftLookup:
     """Where an aircraft folder name stands: installed and on, installed but switched off, or not
     found. One place for this, shared by the Health Check and the pre-install check."""
@@ -360,16 +450,24 @@ def _check_liveries(community):
     return out
 
 
+def _switch_off(pkg_path, community):
+    return _switch(pkg_path, False, community, "that livery isn't there any more")
+
+
 def _switch_on(pkg_path, community):
+    return _switch(pkg_path, True, community, "that aircraft isn't there any more")
+
+
+def _switch(pkg_path, on, community, gone):
     pkg = next((p for p in core.scan_packages(community) if p.path == pkg_path), None)
     if pkg is None:
-        raise core.InstallError("that aircraft isn't there any more")
-    new = core.set_enabled(pkg, True, community)
+        raise core.InstallError(gone)
+    new = core.set_enabled(pkg, on, community)
 
     def undo():
         back = next((p for p in core.scan_packages(community) if p.path == new), None)
         if back is not None:
-            core.set_enabled(back, False, community)
+            core.set_enabled(back, not on, community)
     return undo
 
 
@@ -447,6 +545,8 @@ def check(community=None, keep=()):
         out += _check_folders(f, community)
     for f in folders:
         out += _check_layout(f)
+    for f in folders:
+        out += _check_livery_packages(f, community)
     out += _check_liveries(community)
     out += _check_leftovers(community, keep)
     return out

@@ -395,6 +395,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
     STORE_ICONS = {"SCENERY": "mlm-mark-location-symbolic", "AIRCRAFT": "mlm-airplane-symbolic",
                    "LIVERY": "mlm-applications-graphics-symbolic"}
     HEALTH_ICONS = {"nested": "mlm-go-jump-symbolic", "layout": "mlm-list-symbolic",
+                    "no-livery-cfg": "mlm-applications-graphics-symbolic",
+                    "replaces": "mlm-applications-graphics-symbolic",
                     "no-aircraft": "mlm-airplane-symbolic", "aircraft-off": "mlm-airplane-symbolic",
                     "empty": "mlm-package-x-generic-symbolic", "not-package": "mlm-package-x-generic-symbolic",
                     "leftovers": "mlm-drive-harddisk-symbolic"}

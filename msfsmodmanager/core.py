@@ -713,10 +713,11 @@ class Review:
     scripts: list = field(default_factory=list)     # relative paths
     programs: list = field(default_factory=list)
     aircraft: list = field(default_factory=list)    # (package label, aircraft folder, status, path)
+    notes: list = field(default_factory=list)       # sentences about the liveries themselves
 
     @property
     def empty(self):
-        return not (self.scripts or self.programs or self.aircraft)
+        return not (self.scripts or self.programs or self.aircraft or self.notes)
 
 
 def review_text(review, can_switch_on=True):
@@ -743,7 +744,9 @@ def review_text(review, can_switch_on=True):
     miss = any(st == "missing" for _, _, st, _ in review.aircraft)
     if review.aircraft:
         parts.insert(len(parts) - len(review.aircraft), "Aircraft check:" if extras else "")
-    heading = ("Scripts and a missing aircraft" if extras and review.aircraft else
+    parts += ["• " + n for n in review.notes]
+    heading = ("Check this livery first" if review.notes and not extras and not review.aircraft else
+               "Scripts and a missing aircraft" if extras and review.aircraft else
                "Programs in this download" if review.programs else
                "Scripts in this download" if extras else
                "Aircraft not found" if miss or not off else "Aircraft is switched off")
@@ -781,6 +784,25 @@ def missing_aircraft(found, community):
             st = look.status(ac)
             if st in ("missing", "off"):
                 out.append((f.label, ac, st, look.off.get(ac.upper(), "")))
+    return out
+
+
+def livery_notes(found, community):
+    """What could go wrong with the liveries in `found`, a sentence each. The Health Check has the
+    same two checks for what is installed."""
+    from . import health
+    out = []
+    for f in found:
+        if f.kind != "native":
+            continue
+        names = health.nameless_liveries(f.path)
+        if names:
+            out.append(f"{f.label}: livery.cfg, the file that names a livery, is missing"
+                       + (f" for {len(names)} liveries" if len(names) > 1 else "")
+                       + ". The sim probably won't list it. Look for a newer download, or tell the author.")
+        for ac, what in health.replaced_aircraft(f.path, community):
+            out.append(f"{f.label}: brings its own {what} for the {pretty_aircraft(ac)}, used for every "
+                       "livery. Your other liveries can look wrong or invisible while this one is switched on.")
     return out
 
 
@@ -1175,19 +1197,21 @@ def install(source, community=None, replace=False, log=print, progress=None, lea
             check_safe(root)
             raise InstallError("no livery or package was found in this download")
         extras = find_programs(root)
-        missing = missing_aircraft(found, community)
+        missing, notes = missing_aircraft(found, community), livery_notes(found, community)
         switch_on = False
         if decide is None:
+            for n in notes:
+                log("⚠ " + n)
             for label, ac, st, _ in missing:
                 log(f"⚠ {label}: the {pretty_aircraft(ac)} "
                     + ("is switched off" if st == "off" else "wasn't found") + " in Community")
         if extras and not leave_out and decide is None:
             check_safe(root)
-        if decide is not None and (extras or missing):
+        if decide is not None and (extras or missing or notes):
             review = Review(os.path.basename(source.rstrip("/")),
                             [e for e in extras if os.path.splitext(e)[1].lower() in SCRIPT_EXT],
                             [e for e in extras if os.path.splitext(e)[1].lower() in PROGRAM_EXT],
-                            missing)
+                            missing, notes)
             answer = decide(review)
             if not answer:
                 raise InstallCancelled("not installed (you cancelled)")

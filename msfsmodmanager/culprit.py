@@ -3,7 +3,8 @@
 The add-ons that were on are put in an order where whatever one needs (a livery its aircraft) comes before
 it. Every check switches on only the start of that list, so nothing is ever on without what it needs, and
 the culprit is the add-on whose arrival breaks the sim. Where the search stands is worked out from the
-answers alone, so an answer can be taken back. What was on is saved before anything moves. No GTK here."""
+answers alone, so an answer can be taken back. After a sim update the same thing starts with a test flight:
+all off, then all on, and only if that breaks the sim does it look for the culprit. What was on is saved before anything moves. No GTK here."""
 import dataclasses
 import json
 import os
@@ -92,7 +93,7 @@ def _in_order(keys, need):
 
 @dataclass
 class Step:
-    kind: str                                       # "none", "some", "confirm" (a check to do), "found" or "other"
+    kind: str                                       # a check to do: "none", "all", "some", "confirm"; the end: "found", "other" or "fine"
     on: set = field(default_factory=set)            # switched on for this check
     suspects: list = field(default_factory=list)
     culprits: list = field(default_factory=list)
@@ -132,9 +133,15 @@ def where(state):
     works = ask(always)
     if works is None:
         few, most = _checks(order, weight)
-        return Step("none", always, order, left=(few + 1, most + 2))
+        return Step("none", always, order, left=(2, most + 3) if "update" in state else (few + 1, most + 2))
     if not works:
         return Step("other", always)
+    if "update" in state:
+        works = ask(always | set(order))
+        if works is None:
+            return Step("all", always | set(order), left=(1, _checks(order, weight)[1] + 2))
+        if works:
+            return Step("fine", always | set(order))
     out, culprits = set(), []
     while True:
         rest = [k for k in order if k not in out]
@@ -174,7 +181,7 @@ def load():
             not isinstance(s.get("titles"), dict) or not isinstance(s.get("needs"), dict) or \
             not all(texts(v) for v in s["needs"].values()) or not isinstance(s.get("weight"), dict) or \
             not all(isinstance(s["weight"].get(k), int) for k in s["order"]) or \
-            not isinstance(s.get("answers"), list) or not all(isinstance(a, bool) for a in s["answers"]):
+            not isinstance(s.get("update", ""), str) or not isinstance(s.get("answers"), list) or not all(isinstance(a, bool) for a in s["answers"]):
         return None
     return s
 
@@ -184,8 +191,9 @@ def _save(state):
     core.write_atomic(_file(), json.dumps(state, indent=1, ensure_ascii=False))
 
 
-def plan(packages, liveries=(), keep=()):
-    """A new search over the add-ons that are on. keep: keys that stay on, with all they need."""
+def plan(packages, liveries=(), keep=(), update=None):
+    """A new search over the add-ons that are on. keep: keys that stay on, with all they need.
+    update: the sim version a test flight is for ("" if unknown); None: not a test flight."""
     on = [p for p in packages if p.enabled]
     need = needs(on, liveries)
     always = _with_needs([k for k in keep if k in need], need)
@@ -195,7 +203,7 @@ def plan(packages, liveries=(), keep=()):
     if not order:
         raise SearchError("There are no add-ons to check: none are switched on" + (" apart from the ones to keep on"
                                                                                    if always else ""))
-    return {"community": core.community_path(), "started": time.strftime("%Y-%m-%d %H:%M"), "order": order,
+    return {**({} if update is None else {"update": update}), "community": core.community_path(), "started": time.strftime("%Y-%m-%d %H:%M"), "order": order,
             "always": sorted(always), "needs": {k: v for k, v in need.items() if v}, "answers": [],
             "weight": {key(p): 1 if p.category == "Liveries" else WEIGHT for p in by_risk},
             "titles": {key(p): p.title for p in on}}

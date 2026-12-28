@@ -23,7 +23,7 @@ def run(s, broken):
     """Answer every check with broken(on). Returns the last Step and how many checks it took."""
     for n in range(200):
         step = c.where(s)
-        if step.kind in ("found", "other"):
+        if step.kind in ("found", "other", "fine"):
             return step, n
         s = {**s, "answers": s["answers"] + [not broken(step.on)]}
     raise AssertionError("never ends")
@@ -54,6 +54,19 @@ class Search(unittest.TestCase):
     def test_not_an_addon(self):
         step, checks = run(state(), lambda on: True)
         self.assertEqual((step.kind, checks), ("other", 1))
+
+    def test_flight_after_an_update(self):
+        new = {**state(), "update": "1.9.38.0"}
+        self.assertEqual(c.where(new).kind, "none")
+        self.assertEqual(len(c.where({**new, "answers": [True]}).on), 20)
+        self.assertEqual(run(new, lambda on: False)[0].kind, "fine")
+        self.assertEqual(run(new, lambda on: False)[1], 2)
+        self.assertEqual(run(new, lambda on: True)[0].kind, "other")
+        for i in range(20):
+            few, most = c.where(new).left
+            step, checks = run(new, lambda on: f"p{i}" in on)
+            self.assertEqual((step.kind, step.culprits), ("found", [f"p{i}"]))
+            self.assertLessEqual(checks, most)
 
     def test_kept_on(self):
         s = state(8, always=["x"])

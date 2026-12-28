@@ -71,6 +71,7 @@ GTK4 + libadwaita app (Python) that manages Microsoft Flight Simulator 2024 add-
 - `culprit.py` (the search for the add-on that breaks the sim: order, `where(answers)`, moves with undo; no GTK)
   and `trouble_tab.py`. While a search runs, on/off is not the person's own setup: anything that stores or applies it
   must call `search_blocks()` first.
+- `simupdate.py` (notices a sim update: the version inside the program file, Steam's app record; only reads, no GTK).
 - `throttles.py` (throttle stops of the A32NX and aircraft built on it: `ThrottleConfiguration.ini`, checks, saved
   calibrations; no GTK) and `throttle_dialog.py`. It writes to a real aircraft's file: test with `MLM_ROAMING`.
 - `backup.py` (Back Up / Restore: the file format, checks, the undo journal; no GTK) and
@@ -118,7 +119,8 @@ distrobox-host-exec env WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
   (a real controller, only read; allow 21 s or more for a test), `MLM_THROTTLE=<name part>[=demo|bad|save]`
   (Throttle Stops; set `MLM_ROAMING=<folder>` to a scratch copy holding `WASM/…/work/ThrottleConfiguration.ini`,
   `save` writes to it),
-  `MLM_FIND=ask`, or `MLM_FIND=<answers like ynn, or ->` with `MLM_SCRATCH=<scratch Community>` (really moves add-ons),
+  `MLM_FIND=ask`, or `MLM_FIND=<answers like ynn, or ->` with `MLM_SCRATCH=<scratch Community>` (really moves add-ons;
+  `MLM_FLIGHT=<version>` makes it a test flight), `MLM_FIND=flight`, `MLM_UPDATE=<before>><now>|waiting`,
   `MLM_RENAME=<package>`, `MLM_REMOVE_DIALOG=<package>` (dialog only), `MLM_MADDOG_SETTINGS=1`,
   `MLM_PREFS=1`, `MLM_VR=<state from vr.STATES>|missing` (the Launch in VR dialog, starts nothing;
   `MLM_VR_OPTION=1` adds the launch option warning), `MLM_VR_ASK=1` (Headset not connected; don't answer it), `MLM_FAILURE=1|open` (a really failing host program: the Details dialog),

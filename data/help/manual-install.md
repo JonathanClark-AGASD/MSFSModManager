@@ -279,6 +279,18 @@ The app switches your add-ons off and brings them back in parts, while you say w
 - Backups and profiles wait until the search is over, because the add-ons aren't in their usual state.
 - Add-ons from the Marketplace aren't part of it. Switch those in the sim, under My Library.
 
+### After a sim update
+
+An MSFS update can break add-ons. The app notices when the sim's version changes, and shows a banner. A
+**Test Flight** under **Troubleshooting** then takes two starts of MSFS:
+
+1. With all add-ons off. If this breaks, it's the update or the sim itself, not your add-ons.
+2. With all add-ons back on. If this works, you're done. If not, the app goes on to find the add-on.
+
+- When Steam has an update waiting, the tab says so. Start the test flight first, and MSFS updates with all
+  add-ons off, as its update notes often advise.
+- Already flown and all is well? Press **All Fine** and the notice goes away.
+
 ## Controls and controllers
 
 The **Controls** tab shows your control layouts and can check a controller for faults.

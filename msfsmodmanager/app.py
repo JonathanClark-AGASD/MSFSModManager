@@ -18,6 +18,7 @@ from . import batch  # noqa: E402
 from . import companions  # noqa: E402
 from . import core  # noqa: E402
 from . import culprit  # noqa: E402
+from . import simupdate  # noqa: E402
 from . import sorting  # noqa: E402
 from . import installers  # noqa: E402
 from . import launcher  # noqa: E402
@@ -353,8 +354,14 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         search = self.searching()
         if search:
             off = sum(not p.enabled and culprit.key(p) in search["titles"] for p in self.packages)
-            self.banner.set_title("Looking for the add-on that breaks the sim: " +
-                                  (f"{plural(off, 'add-on is', 'add-ons are')} switched off for now" if off else "all are on"))
+            self.banner.set_title(("Test flight after a sim update: " if "update" in search and
+                                   culprit.where(search).kind in ("none", "all", "fine") else
+                                   "Looking for the add-on that breaks the sim: ") +
+                                  (f"{plural(off, 'add-on is', 'add-ons are')} switched off for now" if off else "all add-ons are on"))
+            self.banner.set_button_label("Show")
+            self.banner.set_revealed(True)
+        elif self.update_news():
+            self.banner.set_title(self.update_news())
             self.banner.set_button_label("Show")
             self.banner.set_revealed(True)
         elif legacy:
@@ -484,6 +491,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
 
     def _watch_sim(self):
         self._check_updated()
+        self.watch_update()
         if not getattr(self, "_legacy", None):
             self._update_banner()
         else:
@@ -630,6 +638,8 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         legacy = getattr(self, "_legacy", [])
         if self.searching():
             self.stack.set_visible_child_name("trouble")
+        elif self.update_news():
+            self.show_update()
         elif legacy:
             self.confirm_convert(legacy)
 
@@ -771,6 +781,11 @@ class App(Adw.Application):
         super().__init__(application_id=APP_ID, flags=flags)
         self.screenshot, self.page = screenshot, page
         self.pending = []
+        if os.environ.get("MLM_UPDATE"):    # screenshot testing: "<before>><now>" or "waiting"
+            before, _, now = os.environ["MLM_UPDATE"].rpartition(">")
+            fake = simupdate.Status("1.9.37.0", "2026-12-17", True) if now == "waiting" else \
+                simupdate.Status(now, "2026-12-27", False, before)
+            simupdate.status = lambda: fake
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -921,10 +936,10 @@ class App(Adw.Application):
             win.checkup_for_screenshot(os.environ["MLM_CHECKUP"])
         if os.environ.get("MLM_FIND"):  # screenshot testing: "ask", or on a scratch sim answers such as "ynn" ("-": none yet)
             # with MLM_SCRATCH=<its Community folder>, so it can never move real add-ons
-            if os.environ["MLM_FIND"] == "ask":
-                win.ask_search()
+            if os.environ["MLM_FIND"] in ("ask", "flight"):
+                win.ask_search(os.environ["MLM_FIND"] == "flight")
             elif os.environ.get("MLM_SCRATCH") == core.community_path():
-                culprit.start(culprit.plan(win.packages, win.liveries))
+                culprit.start(culprit.plan(win.packages, win.liveries, update=os.environ.get("MLM_FLIGHT")))
                 *first, last = os.environ["MLM_FIND"]
                 for a in first:
                     culprit.answer(culprit.load(), a == "y")

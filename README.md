@@ -59,6 +59,8 @@ Every tab has a side menu on the left for what it lists.
 - **Troubleshooting tab:** finds the add-on that breaks the sim. It switches add-ons off in rounds, you say whether
   MSFS works, and it narrows it down. Everything goes back to how it was. It also notices a sim update, and offers
   a test flight without and with your add-ons.
+- **What Changed** (menu, Troubleshooting tab): a history of what was installed, updated, removed and switched, and
+  of the sim's updates, day by day.
 - **Check a Controller…** (Controls tab): a live view of every axis and button, and three short tests that
   look for drift, flickering, short travel, dropouts, one control disturbing another, and buttons that
   count twice. Axes and buttons can have your own names. Results can be saved to compare before and after a repair.

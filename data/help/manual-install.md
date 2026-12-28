@@ -303,6 +303,19 @@ An MSFS update can break add-ons. The app notices when the sim's version changes
   add-ons off, as its update notes often advise.
 - Already flown and all is well? Press **All Fine** and the notice goes away.
 
+### What changed
+
+**What Changed** (in the menu, and under **Troubleshooting**) lists what was installed, updated, removed
+or switched on or off, day by day, with the sim's own updates in between. Useful when the sim worked on
+Tuesday and doesn't today.
+
+- It compares your add-on folders each time the app reads them, so it also sees what a Windows installer
+  or a file manager did. Those changes show up when the app next starts, with the time it last looked.
+- Something you undo within two minutes isn't listed, and neither is the switching during a search for
+  the add-on that breaks the sim.
+- Click an add-on to go to it. Search for a name, or for words such as "switched off".
+- The history stays on this PC and is part of **Back Up…**.
+
 ## Controls and controllers
 
 The **Controls** tab shows your control layouts and can check a controller for faults.

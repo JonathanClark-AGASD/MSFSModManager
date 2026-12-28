@@ -30,7 +30,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 
-from . import __version__, companions, controllers, controls, convert, core, names, throttles
+from . import __version__, companions, controllers, controls, convert, core, history, names, throttles
 
 FORMAT = 2                 # 2 adds controls/; a backup without it is still written as 1
 EXT = ".msfsbackup"
@@ -368,8 +368,11 @@ def _collect(community, include_converted):
     """What goes in: ([(name, bytes or None, path, size)], {picture key: …}, [skipped])."""
     data, files, skipped = [], [], []
     s = _clean_settings(core.load_settings())
+    past = history.entries()
+    if past:        # inside settings.json: versions that don't know it can still read the backup
+        s["history"] = past
     if s:
-        data.append(("settings.json", json.dumps(s, indent=2).encode()))
+        data.append(("settings.json", json.dumps(s, indent=2, ensure_ascii=False).encode()))
     exe = _small(companions.exe_xml(community))
     if exe is not None:
         try:
@@ -521,6 +524,7 @@ class Backup:
     checkups: list = field(default_factory=list)     # saved controller check-ups, oldest first
     axes: dict = field(default_factory=dict)         # {controller: {axis or button: name}}
     stops: list = field(default_factory=list)        # saved throttle stops, newest first
+    history: list = field(default_factory=list)      # what changed among the add-ons, oldest first
 
     @property
     def parts(self):
@@ -600,7 +604,9 @@ def _check(path, z, community):
     b = Backup(path, z, m, {}, [], b"", [])
     b.bytes = size
     if "settings.json" in have:
-        b.settings = _clean_settings(_json(z, "settings.json"))
+        raw = _json(z, "settings.json")
+        b.settings = _clean_settings(raw)
+        b.history = history.clean(raw.get("history") if isinstance(raw, dict) else None)
     if "sim/exe.xml" in have:
         b.exe = _read_small(z, "sim/exe.xml")
         b.programs = exe_programs(b.exe, community)
@@ -629,7 +635,7 @@ def _check(path, z, community):
             if rest != "record.json" and f"converted/{package}/record.json" not in have:
                 raise BackupError(f"the note for a converted livery is missing: {package[:120]}")
     b.counts = {"settings": sum(len(v) if k == "profiles" else 1 for k, v in b.settings.items()
-                                if k != "linux_programs"),
+                                if k != "linux_programs") + int(bool(b.history)),
                 "linux": len(b.settings.get("linux_programs", [])),
                 "exe": int(bool(b.exe)), "maddog": int("sim/maddogx.ini" in have), "names": len(b.names),
                 "controls": len(b.notes) + len(b.checkups) + sum(map(len, b.axes.values())) + len(b.stops),
@@ -1009,6 +1015,9 @@ def _restore_settings(b, j, out, community):
         out.notes.append(f"The backup's Community folder ({path}) isn't on this computer, so the one in "
                          "use was kept")
     core.save_settings(**change)
+    if b.history:                   # added to what is here
+        j.track(history._file())
+        history.add_all(b.history)
     n = len(s.get("profiles", {}))
     out.done.append("Settings" + (f" and {_count(n, 'add-on profile')}" if n else ""))
     return community

@@ -11,7 +11,7 @@ import os
 import time
 from dataclasses import dataclass, field
 
-from . import core
+from . import core, history
 
 WEIGHT = 4          # an aircraft, scenery or mod is this much more suspect than a livery
 
@@ -282,4 +282,5 @@ def _move_on(state, answers, community):
 def finish(state, leave_off=(), community=None):
     """Everything back on that was on at the start, except leave_off. Ends the search."""
     _switch(state, {*state["order"], *state["always"]} - set(leave_off), community)
+    history.because("Left off after the search for what breaks the sim", "on")
     os.remove(_file())

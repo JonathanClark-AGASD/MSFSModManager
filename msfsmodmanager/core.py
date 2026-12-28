@@ -1529,6 +1529,8 @@ def apply_profile(name, community=None):
         if p and p.enabled != on:
             set_enabled(p, on, community)
             changed += 1
+    from . import history
+    history.because(f"Profile “{name}”", "on")
     missing = sorted(n for n in want if n not in current)
     return changed, missing
 

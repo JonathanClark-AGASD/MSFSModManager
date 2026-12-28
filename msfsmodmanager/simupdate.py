@@ -9,7 +9,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import core
+from . import core, history
 
 EXE = "FlightSimulator2024.exe"
 _known = {}         # {(path, size, mtime): version}: the file is only read again after it changed
@@ -100,7 +100,10 @@ def status():
         if seen["before"] == out.version:
             seen["before"] = ""                     # an update was taken back
         try:
+            was = _seen().get("version")
             _write(**seen)
+            if was:
+                history.sim_updated(was, out.version, min(int(st.st_mtime), int(time.time())))
         except OSError:
             pass
     out.before, out.told = seen.get("before", ""), seen["told"]

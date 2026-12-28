@@ -22,7 +22,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 
-from . import core, ktx, sorting
+from . import core, history, ktx, sorting
 
 BETA = True
 MATCH_MIN = 0.5      # share of a livery's textures the 2024 aircraft must use
@@ -348,6 +348,7 @@ def convert_installed(livery, community=None, log=print, all_targets=None):
     home = core.community2024_path(community) if core.is_2024_folder(os.path.dirname(pkg)) else community
     new = convert(cfg, c.target, community, True, log, original=pkg, move_original=True, folder=home)
     sorting.carry(pkg, new)
+    history.because("Converted to the 2024 format", "added", "removed")
     return new
 
 
@@ -373,4 +374,5 @@ def revert(package, community=None):
     shutil.move(orig, dest)
     shutil.rmtree(home, ignore_errors=True)
     sorting.carry(package, dest)
+    history.because("Reverted to the original", "added", "removed")
     return dest

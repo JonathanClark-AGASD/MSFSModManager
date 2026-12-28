@@ -9,7 +9,9 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from . import core  # noqa: E402
 from . import culprit  # noqa: E402
 from . import simupdate  # noqa: E402
+from . import history  # noqa: E402
 from .checkup_dialog import CheckupDialog  # noqa: E402
+from .history_dialog import HistoryDialog, when  # noqa: E402
 from .widgets import plural  # noqa: E402
 
 esc = GLib.markup_escape_text
@@ -139,7 +141,10 @@ class TroubleTabMixin:
         grp = Adw.PreferencesGroup(title="Quick Checks", description=None if self.searching() else
                                    "Worth a look first: these need no sim start.")
         n = len(getattr(self, "conflicts", ()))
+        last = history.groups(history.entries()[-300:])[:1]
+        last = f"Latest: {HistoryDialog.words(last[0])}, {when(last[0][0]['t'])}" if last else "Nothing has changed yet"
         for title, text, icon, go in (
+                ("What Changed", last, "mlm-list-symbolic", lambda: HistoryDialog(self).present(self)),
                 ("Health Check", "Add-ons that are in the wrong place, incomplete or missing their aircraft",
                  "mlm-health-symbolic", lambda: self._show_addon_part("Health")),
                 ("Duplicate Airports", f"{plural(n, 'airport is', 'airports are')} in more than one add-on" if n else

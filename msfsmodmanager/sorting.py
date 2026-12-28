@@ -28,6 +28,11 @@ def record(names, when=None):
     core.save_settings(installed=got)
 
 
+def installed():
+    """{package folder: when this app installed it}."""
+    return _times(core.load_settings(), "installed")
+
+
 def carry(old, new):
     """A package took another's place under a new folder name (convert, revert): same date."""
     old, new = (os.path.basename(x.rstrip("/")) for x in (old, new))

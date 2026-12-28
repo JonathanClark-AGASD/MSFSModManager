@@ -9,7 +9,7 @@ import os
 import time
 from dataclasses import dataclass
 
-from . import core
+from . import core, history
 
 FOLDER = ".mlm-previous"
 
@@ -111,6 +111,7 @@ def go_back(name, community=None):
     community = community or core.community_path()
     if core.sim_running():
         raise core.InstallError("close MSFS first")
+    history.because("Go Back", "version", "added")
     found = _paths(name, community)
     if not found:
         raise core.InstallError("there's no previous version kept")

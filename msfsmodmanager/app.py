@@ -23,6 +23,7 @@ from . import sorting  # noqa: E402
 from . import installers  # noqa: E402
 from . import launcher  # noqa: E402
 from . import names  # noqa: E402
+from . import history  # noqa: E402
 from . import previous  # noqa: E402
 from . import runlog  # noqa: E402
 from . import selfupdate  # noqa: E402
@@ -39,6 +40,7 @@ from .storage_tab import StorageTabMixin  # noqa: E402
 from .addons_tab import AddonsTabMixin  # noqa: E402
 from .liveries_tab import LiveriesTabMixin  # noqa: E402
 from .controls_tab import ControlsTabMixin  # noqa: E402
+from .history_dialog import HistoryDialog  # noqa: E402
 from .previous_dialog import PreviousMixin  # noqa: E402
 from .trouble_tab import TroubleTabMixin  # noqa: E402
 
@@ -105,6 +107,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         menu.append_submenu("Picture Size", sizes)
         menu.append("Run Windows Installer…", "win.run-installer")
         menu.append("Open Community Folder", "win.open-community")
+        menu.append("What Changed", "win.history")
         menu.append("Back Up…", "win.back-up")
         menu.append("Restore…", "win.restore")
         if hasattr(Adw, "ShortcutsDialog"):   # libadwaita 1.8
@@ -169,6 +172,7 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
                          ("about", self.on_about),
                          ("help", lambda *_: self.show_help()),
                          ("preferences", lambda *_: self.show_preferences()),
+                         ("history", lambda *_: HistoryDialog(self).present(self)),
                          ("back-up", lambda *_: self.search_blocks("back up") or BackupDialog(self).present(self)),
                          ("restore", lambda *_: self.search_blocks("restore") or RestoreDialog(self).present(self)),
                          ("run-installer", lambda *_: self.run_installer()),
@@ -217,6 +221,11 @@ class Window(SideMenuMixin, AircraftTabMixin, StorageTabMixin, AddonsTabMixin, L
         self.previous = previous.copies()
         sorting.note(self.packages)
         self.dates, self.new_names = sorting.dates(), sorting.new_names()
+        if found and not culprit.load():        # what a search switches isn't the person's doing
+            try:
+                history.look(self.packages, sorting.installed())
+            except OSError:
+                pass
         self._livery_sizes = {}
         self._study_conversions()
         self._read_controls()       # the aircraft rows mention them
@@ -958,6 +967,11 @@ class App(Adw.Application):
                     win.refresh()
                 else:                               # the last one the way a click does it
                     win._search_do(lambda: culprit.answer(culprit.load(), last == "y"), "Answered")
+        if os.environ.get("MLM_HISTORY"):  # screenshot testing: What Changed (1, or words to search for)
+            dlg = HistoryDialog(win)
+            dlg.present(win)
+            if os.environ["MLM_HISTORY"] != "1":
+                dlg.search.set_text(os.environ["MLM_HISTORY"])
         if os.environ.get("MLM_PREVIOUS"):  # screenshot testing: the kept versions (1), or Go Back's question
             what = os.environ["MLM_PREVIOUS"]
             if not what.startswith("go:"):
